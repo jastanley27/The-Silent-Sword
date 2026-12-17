@@ -23,7 +23,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/pvsneslib
-          key: pvsneslib-src-v2-${{ runner.os }}
+          key: pvsneslib-src-v3-${{ runner.os }}
 
       - name: Setup & build PVSnesLib from source
         if: steps.cache-pvsneslib.outputs.cache-hit != 'true'
@@ -34,15 +34,22 @@ jobs:
           PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/tools install
           PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/pvsneslib -j"$(nproc)"
 
-      - name: Export PVSNESLIB_HOME & verify tools
+      - name: Export PVSNESLIB_HOME & link devkitsnes/bin
         run: |
           echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
-          find /opt/pvsneslib -maxdepth 4 -type f \( -name "gfx4snes" -o -name "816-tcc" -o -name "wla-65816" -o -name "wlalink" \)
+          mkdir -p /opt/pvsneslib/devkitsnes/bin
+          for tool in gfx4snes gfx2snes smconv snesbrr bin2txt constify snestools tmx2snes 816-opt fnt4snes snesromusage wla-65816 wla-spc700 wlalink; do
+            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
+            if [ -n "$BIN" ]; then
+              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
+            fi
+          done
+          ls -la /opt/pvsneslib/devkitsnes/bin
 
       - name: Build ROM
         run: |
-          make assets
-          make
+          make assets GFX4SNES=/opt/pvsneslib/devkitsnes/bin/gfx4snes
+          make CC=/opt/pvsneslib/devkitsnes/bin/816-tcc AS=/opt/pvsneslib/devkitsnes/bin/wla-65816 LD=/opt/pvsneslib/devkitsnes/bin/wlalink
 
       - name: Upload SNES ROM Artifact
         uses: actions/upload-artifact@v4
