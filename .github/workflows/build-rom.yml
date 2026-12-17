@@ -3,7 +3,7 @@ name: Build SNES ROM
 on:
   push:
   pull_request:
-  workflow_dispatch:   # lets you run it manually from the Actions tab
+  workflow_dispatch:
 
 jobs:
   build:
@@ -22,9 +22,19 @@ jobs:
           echo "/opt/pvsneslib/devkitsnes/bin" >> $GITHUB_PATH
           echo "/opt/pvsneslib/devkitsnes/tools" >> $GITHUB_PATH
 
+      - name: Convert graphics
+        run: |
+          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i forgotten_pass.png
+          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i title_bg.png
+          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i player.png
+          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i enemies.png
+          echo "Converted files:"
+          ls -la *.pic *.map *.pal 2>/dev/null || true
+
       - name: Build
         run: |
           make -j1
+          echo "==== Files after build ===="
           ls -la
           find . -name "*.sfc" -o -name "*.sym"
 
