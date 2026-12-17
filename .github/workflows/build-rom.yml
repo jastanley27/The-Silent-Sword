@@ -1,0 +1,32 @@
+name: Build SNES ROM (The Silent Sword)
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PVSnesLib
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git curl
+          git clone --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
+          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
+
+      - name: Build ROM
+        run: |
+          make assets
+          make
+
+      - name: Upload SNES ROM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-silent-sword-sfc
+          path: the_silent_sword.sfc
