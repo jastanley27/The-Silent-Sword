@@ -8,22 +8,21 @@ endif
 export ROMNAME  := the_silent_sword
 export ROMTITLE := THE SILENT SWORD
 
-# Optional (defaults are usually fine)
+# Optional header / mapping options (defaults are usually fine)
 # export HIROM      := 0
 # export FASTROM    := 0
 # export ROMSIZE    := 08
 # export SRAMSIZE   := 00
 # export COUNTRY    := 01
 
-# Source directory (snes_rules defaults to "src" if unset)
+# Source directory (snes_rules defaults to "src" if you leave this unset)
 SRC := src
 
 # Pull in the official build rules
 include ${PVSNESLIB_HOME}/devkitsnes/snes_rules
 
 # ---- Required targets ----
-# snes_rules expects these two rules when using the summary wrapper
-.PHONY: all cleanLogs
+.PHONY: all cleanLogs assets
 
 all: buildWithSummary
 
@@ -31,7 +30,7 @@ all: buildWithSummary
 buildActual: $(OFILES) $(ROMNAME).sfc
 
 # ---- Optional: graphics conversion ----
-.PHONY: assets
+# Run with: make assets
 assets:
 	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/title/title_bg.png
 	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/tiles/forgotten_pass.png
