@@ -44,11 +44,14 @@ jobs:
               ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
             fi
           done
-          ls -la /opt/pvsneslib/devkitsnes/bin
 
       - name: Build ROM
         run: |
-          make assets GFX4SNES=/opt/pvsneslib/devkitsnes/bin/gfx4snes
+          GFX=/opt/pvsneslib/devkitsnes/bin/gfx4snes
+          "$GFX" -s 8 -o 16 -u 16 -p -m -t assets/title/title_bg.png
+          "$GFX" -s 16 -o 16 -u 16 -p assets/sprites/player.png
+          "$GFX" -s 16 -o 16 -u 16 -p assets/sprites/enemies.png
+          "$GFX" -s 8 -o 16 -u 16 -p -m -t assets/tiles/forgotten_pass.png
           make CC=/opt/pvsneslib/devkitsnes/bin/816-tcc AS=/opt/pvsneslib/devkitsnes/bin/wla-65816 LD=/opt/pvsneslib/devkitsnes/bin/wlalink
 
       - name: Upload SNES ROM Artifact
