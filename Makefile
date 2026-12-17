@@ -8,31 +8,35 @@ endif
 export ROMNAME  := the_silent_sword
 export ROMTITLE := THE SILENT SWORD
 
-# Optional header fields (defaults are usually fine)
+# Optional (defaults are usually fine)
+# export HIROM      := 0
+# export FASTROM    := 0
 # export ROMSIZE    := 08
 # export SRAMSIZE   := 00
 # export COUNTRY    := 01
-# export HIROM      := 0
-# export FASTROM    := 0
 
-# Source directory (default is "src" if you leave this unset)
+# Source directory (snes_rules defaults to "src" if unset)
 SRC := src
 
-# Include the official rules – this gives you the full C → .obj → .sfc pipeline
+# Pull in the official build rules
 include ${PVSNESLIB_HOME}/devkitsnes/snes_rules
 
-# ---- Optional: custom targets ----
+# ---- Required targets ----
+# snes_rules expects these two rules when using the summary wrapper
+.PHONY: all cleanLogs
 
-.PHONY: assets cleanLogs
+all: buildWithSummary
 
-# Convert graphics (run with: make assets)
-# Adjust the flags to match what your code expects
+# This is what actually builds the ROM
+buildActual: $(OFILES) $(ROMNAME).sfc
+
+# ---- Optional: graphics conversion ----
+.PHONY: assets
 assets:
 	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/title/title_bg.png
 	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/tiles/forgotten_pass.png
 	$(GFXCONV) -s 16 -o 16 -u 16 -p -e 0 -i assets/sprites/player.png
 	$(GFXCONV) -s 16 -o 16 -u 16 -p -e 0 -i assets/sprites/enemies.png
 
-# The default "all" target from snes_rules builds $(ROMNAME).sfc
-# You can keep a simple wrapper if you want:
-# all: $(ROMNAME).sfc
+# Standard clean target
+clean: cleanBuildRes cleanRom cleanGfx cleanLogs
