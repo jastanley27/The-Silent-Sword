@@ -1,10 +1,38 @@
-      - name: Build ROM
+name: Build SNES ROM
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:   # lets you run it manually from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential make wget unzip
+
+      - name: Install PVSnesLib
         run: |
-          make clean || true
+          wget -q https://github.com/alekmaul/pvsneslib/releases/download/4.8.0/pvsneslib_480_64b_linux_release.zip
+          sudo unzip -q pvsneslib_480_64b_linux_release.zip -d /opt
+          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
+          echo "/opt/pvsneslib/devkitsnes/bin" >> $GITHUB_PATH
+          echo "/opt/pvsneslib/devkitsnes/tools" >> $GITHUB_PATH
+
+      - name: Build
+        run: |
           make -j1
-          echo "==== Files after build ===="
           ls -la
-          echo "==== Looking for .sfc / .sym / linkfile ===="
-          find . -name "*.sfc" -o -name "*.sym" -o -name "linkfile" | head -20
-          echo "==== Last 50 lines of any log ===="
-          tail -50 the_silent_sword.log 2>/dev/null || true
+          find . -name "*.sfc" -o -name "*.sym"
+
+      - name: Upload ROM
+        uses: actions/upload-artifact@v4
+        with:
+          name: the-silent-sword
+          path: |
+            **/*.sfc
+            **/*.sym
+          if-no-files-found: warn
