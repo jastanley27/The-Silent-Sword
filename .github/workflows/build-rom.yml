@@ -48,10 +48,10 @@ jobs:
       - name: Build ROM
         run: |
           GFX=/opt/pvsneslib/devkitsnes/bin/gfx4snes
-          "$GFX" -s 8 -o 16 -u 16 -p -m -t assets/title/title_bg.png
-          "$GFX" -s 16 -o 16 -u 16 -p assets/sprites/player.png
-          "$GFX" -s 16 -o 16 -u 16 -p assets/sprites/enemies.png
-          "$GFX" -s 8 -o 16 -u 16 -p -m -t assets/tiles/forgotten_pass.png
+          "$GFX" -s 8 -o 16 -u 16 -p -m -t -i assets/title/title_bg.png
+          "$GFX" -s 16 -o 16 -u 16 -p -i assets/sprites/player.png
+          "$GFX" -s 16 -o 16 -u 16 -p -i assets/sprites/enemies.png
+          "$GFX" -s 8 -o 16 -u 16 -p -m -t -i assets/tiles/forgotten_pass.png
           make CC=/opt/pvsneslib/devkitsnes/bin/816-tcc AS=/opt/pvsneslib/devkitsnes/bin/wla-65816 LD=/opt/pvsneslib/devkitsnes/bin/wlalink
 
       - name: Upload SNES ROM Artifact
