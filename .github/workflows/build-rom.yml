@@ -16,29 +16,26 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl ca-certificates tar xz-utils jq
+          sudo apt-get install -y build-essential git cmake pkg-config ca-certificates
 
-      - name: Setup PVSnesLib release binaries
+      - name: Cache PVSnesLib toolchain
+        id: cache-pvsneslib
+        uses: actions/cache@v4
+        with:
+          path: /opt/pvsneslib
+          key: pvsneslib-src-v1-${{ runner.os }}
+
+      - name: Setup & build PVSnesLib from source
+        if: steps.cache-pvsneslib.outputs.cache-hit != 'true'
         run: |
-          sudo mkdir -p /opt/pvsneslib
-          RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/alekmaul/pvsneslib/releases/latest)
-          ASSET_URL=$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name | test("linux|ubuntu"; "i")) | .browser_download_url' | head -n 1)
+          sudo git clone --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
+          export PVSNESLIB_HOME=/opt/pvsneslib
+          sudo -E make -C /opt/pvsneslib -j"$(nproc)"
 
-          if [ -z "$ASSET_URL" ]; then
-            echo "No Linux release asset found on latest release; check PVSnesLib releases page."
-            exit 1
-          fi
-
-          curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tar.xz || curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tgz || curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tar.gz
-          ARCHIVE=$(ls /tmp/pvsneslib.* | head -n 1)
-          case "$ARCHIVE" in
-            *.xz) tar -xf "$ARCHIVE" -C /opt/pvsneslib --strip-components=1 ;;
-            *.tgz|*.tar.gz) tar -xzf "$ARCHIVE" -C /opt/pvsneslib --strip-components=1 ;;
-            *) echo "Unsupported archive format: $ARCHIVE"; exit 1 ;;
-          esac
-
+      - name: Export PVSNESLIB_HOME & verify tools
+        run: |
           echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
-          find /opt/pvsneslib -maxdepth 4 -name "gfx4snes*" -o -name "816-tcc*" -o -name "wlalink*"
+          find /opt/pvsneslib -maxdepth 4 -type f \( -name "gfx4snes" -o -name "816-tcc" -o -name "wla-65816" -o -name "wlalink" \)
 
       - name: Build ROM
         run: |
