@@ -4,10 +4,10 @@
 #include <snes.h>
 
 // Primary #179 color foundation in SNES 15-bit BGR555
-#define COL_BLACK        RGB15(2, 2, 2)    // #111111
-#define COL_SILVER_MUTE  RGB15(14, 14, 14) // #777777
-#define COL_SILVER_PALE  RGB15(19, 19, 19) // #999999
-#define COL_CRIMSON      RGB15(17, 2, 4)   // Blood / Ember accent
+#define COL_BLACK        RGB5(2, 2, 2)    // #111111
+#define COL_SILVER_MUTE  RGB5(14, 14, 14) // #777777
+#define COL_SILVER_PALE  RGB5(19, 19, 19) // #999999
+#define COL_CRIMSON      RGB5(17, 2, 4)   // Blood / Ember accent
 
 typedef enum {
     STATE_TITLE = 0,
