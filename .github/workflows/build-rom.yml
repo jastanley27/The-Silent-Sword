@@ -20,30 +20,24 @@ jobs:
 
       - name: Download & install PVSnesLib (prebuilt)
         run: |
-          # Latest stable Linux release
           wget -q https://github.com/alekmaul/pvsneslib/releases/download/4.8.0/pvsneslib_480_64b_linux_release.zip
-          sudo mkdir -p /opt/pvsneslib
-          sudo unzip -q pvsneslib_480_64b_linux_release.zip -d /opt/pvsneslib
-          # The zip usually extracts with a top-level folder; normalize the path
-          if [ -d /opt/pvsneslib/pvsneslib* ]; then
-            sudo mv /opt/pvsneslib/pvsneslib*/* /opt/pvsneslib/ || true
-            sudo rmdir /opt/pvsneslib/pvsneslib* 2>/dev/null || true
-          fi
+          sudo mkdir -p /opt
+          sudo unzip -q pvsneslib_480_64b_linux_release.zip -d /opt
+          # Zip extracts to /opt/pvsneslib/  ← this is the correct root
           echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
           echo "/opt/pvsneslib/devkitsnes/bin" >> $GITHUB_PATH
           echo "/opt/pvsneslib/devkitsnes/tools" >> $GITHUB_PATH
 
-      - name: Verify toolchain
+      - name: Verify toolchain & headers
         run: |
           echo "PVSNESLIB_HOME=$PVSNESLIB_HOME"
           ls -la $PVSNESLIB_HOME/devkitsnes/bin/
+          ls -la $PVSNESLIB_HOME/pvsneslib/include/
+          test -f $PVSNESLIB_HOME/pvsneslib/include/snes.h && echo "snes.h found" || (echo "snes.h MISSING" && exit 1)
           which 816-tcc wla-65816 wlalink gfx4snes || true
-          816-tcc -v || true
 
-      - name: Convert graphics (if your Makefile does not already do this)
+      - name: Convert graphics (optional – remove if your Makefile already does this)
         run: |
-          # Only keep this if your project's Makefile does *not* convert the PNGs.
-          # Adjust flags to match what your assets need.
           GFX=gfx4snes
           for img in assets/title/title_bg.png assets/tiles/forgotten_pass.png; do
             if [ -f "$img" ]; then
@@ -57,17 +51,12 @@ jobs:
           done
 
       - name: Build ROM
-        run: |
-          # Your Makefile should include ${PVSNESLIB_HOME}/devkitsnes/snes_rules
-          # and set ROMNAME, etc. Just run make — no need to override CC/AS/LD.
-          make
+        run: make
 
       - name: Upload SNES ROM Artifact
         uses: actions/upload-artifact@v4
         with:
           name: the-silent-sword-sfc
-          # Adjust the path if your Makefile outputs the ROM somewhere else
           path: |
             *.sfc
             the_silent_sword.sfc
-            bin/*.sfc
