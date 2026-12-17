@@ -1,68 +1,10 @@
-name: Build SNES ROM (The Silent Sword)
-
-on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential make git wget unzip
-
-      - name: Download & install PVSnesLib (prebuilt)
-        run: |
-          wget -q https://github.com/alekmaul/pvsneslib/releases/download/4.8.0/pvsneslib_480_64b_linux_release.zip
-          sudo mkdir -p /opt
-          sudo unzip -q pvsneslib_480_64b_linux_release.zip -d /opt
-          # Zip extracts to /opt/pvsneslib/  ← this is the correct root
-          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
-          echo "/opt/pvsneslib/devkitsnes/bin" >> $GITHUB_PATH
-          echo "/opt/pvsneslib/devkitsnes/tools" >> $GITHUB_PATH
-
-      - name: Verify toolchain & headers
-        run: |
-          echo "PVSNESLIB_HOME=$PVSNESLIB_HOME"
-          ls -la $PVSNESLIB_HOME/devkitsnes/bin/
-          ls -la $PVSNESLIB_HOME/pvsneslib/include/
-          test -f $PVSNESLIB_HOME/pvsneslib/include/snes.h && echo "snes.h found" || (echo "snes.h MISSING" && exit 1)
-          which 816-tcc wla-65816 wlalink gfx4snes || true
-
-      - name: Convert graphics (optional)
-        run: |
-          GFX=gfx4snes
-          for img in assets/title/title_bg.png assets/tiles/forgotten_pass.png; do
-            if [ -f "$img" ]; then
-              $GFX -s 8 -o 16 -u 16 -p -e 0 -m -i "$img"
-            fi
-          done
-          for img in assets/sprites/player.png assets/sprites/enemies.png; do
-            if [ -f "$img" ]; then
-              $GFX -s 16 -o 16 -u 16 -p -e 0 -i "$img"
-            fi
-          done
-
       - name: Build ROM
         run: |
+          make clean || true
           make -j1
           echo "==== Files after build ===="
           ls -la
           echo "==== Looking for .sfc / .sym / linkfile ===="
           find . -name "*.sfc" -o -name "*.sym" -o -name "linkfile" | head -20
-
-      - name: Upload SNES ROM Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: the-silent-sword-sfc
-          path: |
-            **/*.sfc
-            **/*.sym
-          if-no-files-found: error
+          echo "==== Last 50 lines of any log ===="
+          tail -50 the_silent_sword.log 2>/dev/null || true
