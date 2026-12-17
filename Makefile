@@ -1,42 +1,38 @@
 # THE SILENT SWORD - PVSnesLib SNES ROM Makefile
+
 ifeq ($(strip $(PVSNESLIB_HOME)),)
 $(error "Please set PVSNESLIB_HOME in your environment.")
 endif
 
-TARGET   := the_silent_sword
-BUILD    := build
-SRC      := src
-CFILES   := $(wildcard $(SRC)/*.c)
-ASMFILES := data.asm hdr.asm
-OBJFILES := $(patsubst $(SRC)/%.c, $(BUILD)/%.obj, $(CFILES))
+# ---- Project configuration (used by snes_rules) ----
+export ROMNAME  := the_silent_sword
+export ROMTITLE := THE SILENT SWORD
 
-CC       := $(PVSNESLIB_HOME)/devkitsnes/bin/816-tcc
-AS       := $(PVSNESLIB_HOME)/devkitsnes/bin/wla-65816
-LD       := $(PVSNESLIB_HOME)/devkitsnes/bin/wlalink
-GFX4SNES := $(PVSNESLIB_HOME)/devkitsnes/bin/gfx4snes
-SMCONV   := $(PVSNESLIB_HOME)/devkitsnes/bin/smconv
+# Optional header fields (defaults are usually fine)
+# export ROMSIZE    := 08
+# export SRAMSIZE   := 00
+# export COUNTRY    := 01
+# export HIROM      := 0
+# export FASTROM    := 0
 
-CFLAGS   := -Wall -I$(PVSNESLIB_HOME)/pvsneslib/include -I$(SRC) -O2
+# Source directory (default is "src" if you leave this unset)
+SRC := src
 
-.PHONY: all clean assets
+# Include the official rules – this gives you the full C → .obj → .sfc pipeline
+include ${PVSNESLIB_HOME}/devkitsnes/snes_rules
 
-all: $(BUILD) $(TARGET).sfc
+# ---- Optional: custom targets ----
 
-$(BUILD):
-	mkdir -p $(BUILD)
+.PHONY: assets cleanLogs
 
+# Convert graphics (run with: make assets)
+# Adjust the flags to match what your code expects
 assets:
-	$(GFX4SNES) -s 8 -o 16 -u 16 -p -m -t -i assets/title/title_bg.png
-	$(GFX4SNES) -s 16 -o 16 -u 16 -p -i assets/sprites/player.png
-	$(GFX4SNES) -s 16 -o 16 -u 16 -p -i assets/sprites/enemies.png
-	$(GFX4SNES) -s 8 -o 16 -u 16 -p -m -t -i assets/tiles/forgotten_pass.png
+	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/title/title_bg.png
+	$(GFXCONV) -s 8  -o 16 -u 16 -p -e 0 -m -i assets/tiles/forgotten_pass.png
+	$(GFXCONV) -s 16 -o 16 -u 16 -p -e 0 -i assets/sprites/player.png
+	$(GFXCONV) -s 16 -o 16 -u 16 -p -e 0 -i assets/sprites/enemies.png
 
-$(BUILD)/%.obj: $(SRC)/%.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-$(TARGET).sfc: $(OBJFILES)
-	@echo "Linking $(TARGET).sfc via wlalink..."
-	$(LD) -d -s -v linkfile $(TARGET).sfc
-
-clean:
-	rm -rf $(BUILD) $(TARGET).sfc *.obj
+# The default "all" target from snes_rules builds $(ROMNAME).sfc
+# You can keep a simple wrapper if you want:
+# all: $(ROMNAME).sfc
