@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential make wget unzip
+        run: sudo apt-get update && sudo apt-get install -y build-essential make wget unzip imagemagick
 
       - name: Install PVSnesLib
         run: |
@@ -24,12 +24,35 @@ jobs:
 
       - name: Convert graphics
         run: |
-          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i forgotten_pass.png
-          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i title_bg.png
-          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i player.png
-          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i enemies.png
+          # Convert PNGs to 16-color indexed first
+          convert forgotten_pass.png -colors 16 -type Palette forgotten_pass_16.png
+          convert title_bg.png       -colors 16 -type Palette title_bg_16.png
+          convert player.png         -colors 16 -type Palette player_16.png
+          convert enemies.png        -colors 16 -type Palette enemies_16.png
+
+          # Run gfx4snes on the 16-color versions
+          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i forgotten_pass_16.png
+          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i title_bg_16.png
+          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i player_16.png
+          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i enemies_16.png
+
+          # Rename outputs to the names data.asm expects
+          mv -f forgotten_pass_16.pic forgotten_pass.pic
+          mv -f forgotten_pass_16.map forgotten_pass.map
+          mv -f forgotten_pass_16.pal forgotten_pass.pal
+
+          mv -f title_bg_16.pic title_bg.pic
+          mv -f title_bg_16.map title_bg.map
+          mv -f title_bg_16.pal title_bg.pal
+
+          mv -f player_16.pic player.pic
+          mv -f player_16.pal player.pal
+
+          mv -f enemies_16.pic enemies.pic
+          mv -f enemies_16.pal enemies.pal
+
           echo "Converted files:"
-          ls -la *.pic *.map *.pal 2>/dev/null || true
+          ls -la *.pic *.map *.pal
 
       - name: Build
         run: |
