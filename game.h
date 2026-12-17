@@ -3,11 +3,26 @@
 
 #include <snes.h>
 
-// Primary #179 color foundation in SNES 15-bit BGR555
-#define COL_BLACK        RGB5(2, 2, 2)    // #111111
-#define COL_SILVER_MUTE  RGB5(14, 14, 14) // #777777
-#define COL_SILVER_PALE  RGB5(19, 19, 19) // #999999
-#define COL_CRIMSON      RGB5(17, 2, 4)   // Blood / Ember accent
+/* Intended palette, SNES BGR555. RGB5 takes r,g,b as 0-31 (hex >> 3). */
+#define COL_RED     RGB5(27, 8, 4)    /* #dd4027 */
+#define COL_ORANGE  RGB5(30, 20, 10)  /* #f3a257 */
+#define COL_BLUE    RGB5(3, 8, 16)    /* #1c4286 */
+
+/* Level / screen */
+#define SCREEN_WIDTH   256
+#define LEVEL_WIDTH    1024
+#define CAMERA_MAX     (LEVEL_WIDTH - SCREEN_WIDTH)
+#define GROUND_Y       160
+
+/* Gameplay tuning */
+#define ENEMY_COUNT    8
+#define PLAYER_SPEED   2
+#define JUMP_SPEED     (-7)
+#define ATTACK_FRAMES  14
+#define INVULN_FRAMES  45
+#define HIT_STUN       16
+#define PLAYER_DAMAGE  15
+#define CHASE_RANGE    140
 
 typedef enum {
     STATE_TITLE = 0,
@@ -17,24 +32,30 @@ typedef enum {
     STATE_LEVEL_CLEAR
 } GameState;
 
+typedef enum {
+    ENEMY_SOLDIER = 0,  /* Hollow Soldier */
+    ENEMY_WRAITH,       /* Ashen Wraith   */
+    ENEMY_HOUND,        /* Iron Hound     */
+    ENEMY_BOSS          /* Gatekeeper     */
+} EnemyType;
+
 typedef struct {
     s16 x, y;
     s16 vx, vy;
     u8 hp;
     u8 max_hp;
-    u8 facing;       // 0 = right, 1 = left
+    u8 facing;       /* 0 = right, 1 = left */
     u8 on_ground;
     u8 attacking;
     u8 attack_timer;
     u8 blocking;
     u8 invuln_timer;
-    u8 anim_frame;
 } Player;
 
 typedef struct {
     s16 x, y;
-    s16 vx;
-    u8 type;         // 0=Hollow Soldier, 1=Ashen Wraith, 2=Iron Hound, 3=Gatekeeper Boss
+    s16 vx;          /* chase speed in pixels/frame */
+    u8 type;         /* EnemyType */
     u8 hp;
     u8 active;
     u8 hit_timer;
@@ -42,13 +63,8 @@ typedef struct {
 
 extern GameState current_state;
 extern Player player;
-extern Enemy enemies[8];
+extern Enemy enemies[ENEMY_COUNT];
 extern s16 camera_x;
 extern u8 bgm_volume;
-
-void init_game(void);
-void update_player(u16 pad);
-void update_enemies(void);
-void check_combat_collisions(void);
 
 #endif
