@@ -121,4 +121,104 @@ void check_combat_collisions(void) {
     s16 hx;
     u8 dmg;
 
-    for (i = 0; i < 8
+    for (i = 0; i < 8; i++) {
+        if (!enemies[i].active) continue;
+
+        /* Player sword hitbox */
+        if (player.attacking && enemies[i].hit_timer == 0) {
+            hx = player.facing ? (player.x - 28) : (player.x + 12);
+
+            if (enemies[i].x >= hx && enemies[i].x <= hx + 28 &&
+                enemies[i].y >= player.y - 24 && enemies[i].y <= player.y + 16) {
+
+                if (enemies[i].hp > 15) {
+                    enemies[i].hp -= 15;
+                } else {
+                    enemies[i].hp = 0;
+                }
+
+                enemies[i].hit_timer = 16;
+                enemies[i].x += player.facing ? -10 : 10;
+
+                if (enemies[i].hp == 0) {
+                    enemies[i].active = 0;
+                    if (enemies[i].type == 3) {
+                        current_state = STATE_LEVEL_CLEAR;
+                    }
+                }
+            }
+        }
+
+        /* Enemy contact damage */
+        if (player.invuln_timer == 0 &&
+            player.x >= enemies[i].x - 14 && player.x <= enemies[i].x + 14 &&
+            player.y >= enemies[i].y - 20 && player.y <= enemies[i].y + 20) {
+
+            if (!player.blocking) {
+                dmg = (enemies[i].type == 3) ? 20 : 10;
+
+                if (player.hp > dmg) {
+                    player.hp -= dmg;
+                } else {
+                    player.hp = 0;
+                }
+
+                player.invuln_timer = 45;
+
+                if (player.hp == 0) {
+                    current_state = STATE_GAMEOVER;
+                }
+            }
+        }
+    }
+}
+
+int main(void) {
+    u16 pad;
+    u16 down;
+
+    consoleInit();
+    setPaletteColor(0, COL_BLACK);
+    setMode(BG_MODE1, 0);
+    setScreenOn();
+
+    while (1) {
+        pad  = padsCurrent(0);
+        down = padsDown(0);
+
+        if (current_state == STATE_TITLE) {
+            if (down & KEY_UP)   menu_cursor = (menu_cursor + 3) % 4;
+            if (down & KEY_DOWN) menu_cursor = (menu_cursor + 1) % 4;
+
+            if (down & (KEY_START | KEY_A)) {
+                if (menu_cursor == 0) {
+                    init_level_1();
+                    current_state = STATE_PLAYING;
+                }
+            }
+        }
+        else if (current_state == STATE_PLAYING) {
+            if (down & KEY_START) {
+                current_state = STATE_PAUSED;
+            } else {
+                update_player(pad);
+                update_enemies();
+                check_combat_collisions();
+            }
+        }
+        else if (current_state == STATE_PAUSED) {
+            if (down & KEY_START) {
+                current_state = STATE_PLAYING;
+            }
+        }
+        else if (current_state == STATE_GAMEOVER || current_state == STATE_LEVEL_CLEAR) {
+            if (down & (KEY_START | KEY_A)) {
+                current_state = STATE_TITLE;
+            }
+        }
+
+        WaitForVBlank();
+    }
+
+    return 0;
+}
