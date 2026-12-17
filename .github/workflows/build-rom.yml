@@ -23,14 +23,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: /opt/pvsneslib
-          key: pvsneslib-src-v1-${{ runner.os }}
+          key: pvsneslib-src-v2-${{ runner.os }}
 
       - name: Setup & build PVSnesLib from source
         if: steps.cache-pvsneslib.outputs.cache-hit != 'true'
         run: |
-          sudo git clone --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
-          export PVSNESLIB_HOME=/opt/pvsneslib
-          sudo -E make -C /opt/pvsneslib -j"$(nproc)"
+          sudo git clone --recurse-submodules --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
+          sudo chown -R "$USER":"$USER" /opt/pvsneslib
+          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/tools -j"$(nproc)"
+          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/tools install
+          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/pvsneslib -j"$(nproc)"
 
       - name: Export PVSNESLIB_HOME & verify tools
         run: |
