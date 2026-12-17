@@ -3,7 +3,8 @@
 
 #include <snes.h>
 
-/* Intended palette, SNES BGR555. RGB5 takes r,g,b as 0-31 (hex >> 3). */
+/* Game palette, SNES BGR555. RGB5 takes r,g,b as 0-31 (hex >> 3).
+   The art itself is colored by tools_recolor.py; these are for code-drawn UI. */
 #define COL_RED     RGB5(27, 8, 4)    /* #dd4027 */
 #define COL_ORANGE  RGB5(30, 20, 10)  /* #f3a257 */
 #define COL_BLUE    RGB5(3, 8, 16)    /* #1c4286 */
@@ -12,7 +13,7 @@
 #define SCREEN_WIDTH   256
 #define LEVEL_WIDTH    1024
 #define CAMERA_MAX     (LEVEL_WIDTH - SCREEN_WIDTH)
-#define GROUND_Y       160
+#define GROUND_Y       160   /* sprite top; 32px tall sprite stands on y=192 */
 
 /* Gameplay tuning */
 #define ENEMY_COUNT    8

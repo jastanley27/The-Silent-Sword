@@ -22,18 +22,13 @@ Enemy enemies[ENEMY_COUNT];
 s16 camera_x = 0;
 u8 bgm_volume = 100;
 
-/*
- * VRAM layout (word addresses, Mode 1):
- *   0x0000-0x3FFF  BG1 tiles   (up to 1024 4bpp tiles)
- *   0x4000-0x5FFF  sprite tiles (player, then enemies)
- *   0x6800         BG1 map
- */
+/* VRAM word addresses (Mode 1) */
 #define BG1_TILE_ADDR     0x0000
 #define SPRITE_TILE_ADDR  0x4000
 #define BG1_MAP_ADDR      0x6800
 
-/* Tile spacing between enemy types in the enemy sheet (one 16x16 cell = 2 tiles). */
-#define ENEMY_FRAME_STRIDE 2
+/* Sprites are 32x32 frames in a 4-frame row: frame n starts at tile n*4. */
+#define FRAME_TILES  4
 
 /* Sprite palette slots: player = 0 (CGRAM 128), enemies = 1 (CGRAM 144) */
 #define PLAYER_PAL 0
@@ -75,11 +70,11 @@ static void init_level_1(void) {
         enemies[i].active = 0;
     }
 
-    spawn_enemy(0, 180, 160, ENEMY_SOLDIER, 30,  1);
-    spawn_enemy(1, 320, 130, ENEMY_WRAITH,  25,  1);
-    spawn_enemy(2, 460, 160, ENEMY_HOUND,   20,  2);
-    spawn_enemy(3, 640, 160, ENEMY_SOLDIER, 30,  1);
-    spawn_enemy(4, 820, 152, ENEMY_BOSS,   120,  1);
+    spawn_enemy(0, 180, GROUND_Y, ENEMY_SOLDIER, 30,  1);
+    spawn_enemy(1, 320, 130,      ENEMY_WRAITH,  25,  1);
+    spawn_enemy(2, 460, GROUND_Y, ENEMY_HOUND,   20,  2);
+    spawn_enemy(3, 640, GROUND_Y, ENEMY_SOLDIER, 30,  1);
+    spawn_enemy(4, 820, GROUND_Y, ENEMY_BOSS,   120,  1);
 }
 
 static void load_graphics(void) {
@@ -99,7 +94,7 @@ static void load_graphics(void) {
                   PLAYER_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
 
     /* Enemy tiles go right after the player's, rounded up to a 16-tile row.
-       4bpp tile = 32 bytes = 16 VRAM words. Keep the total under 256 tiles. */
+       4bpp tile = 32 bytes = 16 VRAM words. */
     enemy_tile_base = ((((u16)(&player_pic_end - &player_pic)) >> 5) + 15) & 0xFFF0;
     dmaCopyVram(&enemies_pic, SPRITE_TILE_ADDR + enemy_tile_base * 16,
                 (&enemies_pic_end - &enemies_pic));
@@ -221,23 +216,23 @@ static void draw_sprites(void) {
     u8 id;
     s16 sx;
 
-    /* Player */
+    /* Player: 32x32 (OBJ_LARGE), frame 0 for now */
     sx = player.x - camera_x;
     oamSet(0, sx, player.y, 3, player.facing, 0, 0, PLAYER_PAL);
-    oamSetEx(0, OBJ_SMALL, OBJ_SHOW);
+    oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
 
-    /* Enemies */
+    /* Enemies: 32x32, one frame per enemy type */
     for (i = 0; i < ENEMY_COUNT; i++) {
         id = ENEMY_OAM(i);
         sx = enemies[i].x - camera_x;
 
-        if (!enemies[i].active || sx < -16 || sx > SCREEN_WIDTH) {
-            oamSetEx(id, OBJ_SMALL, OBJ_HIDE);
+        if (!enemies[i].active || sx < -32 || sx > SCREEN_WIDTH) {
+            oamSetEx(id, OBJ_LARGE, OBJ_HIDE);
         } else {
             oamSet(id, sx, enemies[i].y, 2, 0, 0,
-                   enemy_tile_base + enemies[i].type * ENEMY_FRAME_STRIDE,
+                   enemy_tile_base + enemies[i].type * FRAME_TILES,
                    ENEMY_PAL);
-            oamSetEx(id, OBJ_SMALL, OBJ_SHOW);
+            oamSetEx(id, OBJ_LARGE, OBJ_SHOW);
         }
     }
 }
@@ -245,9 +240,9 @@ static void draw_sprites(void) {
 static void hide_sprites(void) {
     u8 i;
 
-    oamSetEx(0, OBJ_SMALL, OBJ_HIDE);
+    oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
     for (i = 0; i < ENEMY_COUNT; i++) {
-        oamSetEx(ENEMY_OAM(i), OBJ_SMALL, OBJ_HIDE);
+        oamSetEx(ENEMY_OAM(i), OBJ_LARGE, OBJ_HIDE);
     }
 }
 
@@ -264,6 +259,7 @@ int main(void) {
 
     consoleInit();
     load_graphics();
+    hide_sprites();
 
     /* Mode 1, only BG1 + sprites visible */
     setMode(BG_MODE1, 0);

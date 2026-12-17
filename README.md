@@ -3,10 +3,12 @@
 A dark fantasy 16-bit side-scrolling action battle game built for the **Super Nintendo Entertainment System (SNES)** using **PVSnesLib**.
 
 ## Visual Identity
-- **#111111** — Deep black
-- **#777777** — Muted silver/gray
-- **#999999** — Pale silver
-- Accents: Crimson (`#881122`) and ember torchlight (`#CC4411`)
+- **#dd4027** - Red
+- **#f3a257** - Orange
+- **#1c4286** - Blue
+- Supporting shades: navy `#0d1526`, `#14203d`, `#2f5fa8`, `#9c3b2e`, cream `#fbe3c4`
+
+Art is committed as indexed PNGs. To change colors, edit `tools_recolor.py` and run `python3 tools_recolor.py`.
 
 ## Controls
 - **D-Pad Left / Right**: Move
