@@ -1,14 +1,20 @@
+
 name: Build SNES ROM (The Silent Sword)
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -16,46 +22,78 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git cmake pkg-config ca-certificates
+          sudo apt-get install -y \
+            build-essential \
+            git \
+            cmake \
+            pkg-config \
+            ca-certificates \
+            autoconf \
+            automake \
+            libtool \
+            bison \
+            flex
 
-      - name: Cache PVSnesLib toolchain
-        id: cache-pvsneslib
-        uses: actions/cache@v4
-        with:
-          path: /opt/pvsneslib
-          key: pvsneslib-src-v3-${{ runner.os }}
-
-      - name: Setup & build PVSnesLib from source
-        if: steps.cache-pvsneslib.outputs.cache-hit != 'true'
+      - name: Download PVSnesLib
         run: |
-          sudo git clone --recurse-submodules --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
-          sudo chown -R "$USER":"$USER" /opt/pvsneslib
-          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/tools -j"$(nproc)"
-          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/tools install
-          PVSNESLIB_HOME=/opt/pvsneslib make -C /opt/pvsneslib/pvsneslib -j"$(nproc)"
+          git clone \
+            --recurse-submodules \
+            --depth 1 \
+            https://github.com/alekmaul/pvsneslib.git \
+            /opt/pvsneslib
 
-      - name: Export PVSNESLIB_HOME & link devkitsnes/bin
+      - name: Build PVSnesLib toolchain
+        run: |
+          export PVSNESLIB_HOME=/opt/pvsneslib
+          make -C /opt/pvsneslib -j"$(nproc)"
+
+      - name: Configure SNES environment
         run: |
           echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
-          mkdir -p /opt/pvsneslib/devkitsnes/bin
-          for tool in gfx4snes gfx2snes smconv snesbrr bin2txt constify snestools tmx2snes 816-opt fnt4snes snesromusage wla-65816 wla-spc700 wlalink; do
-            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
-            if [ -n "$BIN" ]; then
-              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
-            fi
-          done
+          echo "/opt/pvsneslib/devkitsnes/bin" >> "$GITHUB_PATH"
+          echo "/opt/pvsneslib/tools" >> "$GITHUB_PATH"
 
-      - name: Build ROM
+          test -f /opt/pvsneslib/devkitsnes/snes_rules
+
+          echo "PVSnesLib installation verified."
+
+      - name: Verify project files
         run: |
-          GFX=/opt/pvsneslib/devkitsnes/bin/gfx4snes
-          "$GFX" -s 8 -o 16 -u 16 -p -m -t -i assets/title/title_bg.png
-          "$GFX" -s 16 -o 16 -u 16 -p -i assets/sprites/player.png
-          "$GFX" -s 16 -o 16 -u 16 -p -i assets/sprites/enemies.png
-          "$GFX" -s 8 -o 16 -u 16 -p -m -t -i assets/tiles/forgotten_pass.png
-          make CC=/opt/pvsneslib/devkitsnes/bin/816-tcc AS=/opt/pvsneslib/devkitsnes/bin/wla-65816 LD=/opt/pvsneslib/devkitsnes/bin/wlalink
+          test -f Makefile || {
+            echo "::error::Project Makefile is missing."
+            exit 1
+          }
 
-      - name: Upload SNES ROM Artifact
+          echo "Project Makefile found."
+
+      - name: Build The Silent Sword
+        run: |
+          make clean
+          make -j"$(nproc)"
+
+      - name: Verify ROM output
+        run: |
+          mkdir -p dist
+
+          find . -type f \
+            \( -iname "*.sfc" -o -iname "*.smc" \) \
+            -not -path "./.git/*" \
+            -exec cp {} dist/ \;
+
+          if ! find dist -type f \
+            \( -iname "*.sfc" -o -iname "*.smc" \) \
+            | grep -q .; then
+            echo "::error::No SNES ROM was generated."
+            exit 1
+          fi
+
+          echo "ROM successfully generated:"
+          ls -lh dist/
+
+      - name: Upload SNES ROM
         uses: actions/upload-artifact@v4
         with:
-          name: the-silent-sword-sfc
-          path: the_silent_sword.sfc
+          name: The-Silent-Sword-SNES-ROM
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
