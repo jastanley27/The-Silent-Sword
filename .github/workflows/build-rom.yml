@@ -13,12 +13,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup PVSnesLib
+      - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git curl
-          git clone --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
-          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
+          sudo apt-get install -y build-essential git curl ca-certificates tar xz-utils jq
+
+      - name: Setup PVSnesLib release binaries
+        run: |
+          sudo mkdir -p /opt/pvsneslib
+          RELEASE_JSON=$(curl -fsSL https://api.github.com/repos/alekmaul/pvsneslib/releases/latest)
+          ASSET_URL=$(echo "$RELEASE_JSON" | jq -r '.assets[] | select(.name | test("linux|ubuntu"; "i")) | .browser_download_url' | head -n 1)
+
+          if [ -z "$ASSET_URL" ]; then
+            echo "No Linux release asset found on latest release; check PVSnesLib releases page."
+            exit 1
+          fi
+
+          curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tar.xz || curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tgz || curl -fsSL "$ASSET_URL" -o /tmp/pvsneslib.tar.gz
+          ARCHIVE=$(ls /tmp/pvsneslib.* | head -n 1)
+          case "$ARCHIVE" in
+            *.xz) tar -xf "$ARCHIVE" -C /opt/pvsneslib --strip-components=1 ;;
+            *.tgz|*.tar.gz) tar -xzf "$ARCHIVE" -C /opt/pvsneslib --strip-components=1 ;;
+            *) echo "Unsupported archive format: $ARCHIVE"; exit 1 ;;
+          esac
+
+          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
+          find /opt/pvsneslib -maxdepth 4 -name "gfx4snes*" -o -name "816-tcc*" -o -name "wlalink*"
 
       - name: Build ROM
         run: |
