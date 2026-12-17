@@ -1,54 +1,83 @@
-name: Build SNES ROM
+name: Build SNES ROM (The Silent Sword)
 
 on:
   push:
+    branches: [ "main" ]
   pull_request:
-  workflow_dispatch:
+    branches: [ "main" ]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential make wget unzip imagemagick
-
-      - name: Install PVSnesLib
+      - name: Install build dependencies
         run: |
-          wget -q https://github.com/alekmaul/pvsneslib/releases/download/4.8.0/pvsneslib_480_64b_linux_release.zip
-          sudo unzip -q pvsneslib_480_64b_linux_release.zip -d /opt
-          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> $GITHUB_ENV
-          echo "/opt/pvsneslib/devkitsnes/bin" >> $GITHUB_PATH
-          echo "/opt/pvsneslib/devkitsnes/tools" >> $GITHUB_PATH
+          sudo apt-get update
+          sudo apt-get install -y build-essential git cmake pkg-config ca-certificates imagemagick
 
-      - name: Convert graphics
+      - name: Cache PVSnesLib toolchain
+        id: cache-pvsneslib
+        uses: actions/cache@v4
+        with:
+          path: /opt/pvsneslib
+          key: pvsneslib-src-v4-${{ runner.os }}
+
+      - name: Setup & build PVSnesLib from source
+        if: steps.cache-pvsneslib.outputs.cache-hit != 'true'
         run: |
-          convert forgotten_pass.png -alpha off -colors 16 -type Palette forgotten_pass.bmp
-          convert title_bg.png       -alpha off -colors 16 -type Palette title_bg.bmp
-          convert player.png         -alpha off -colors 16 -type Palette player.bmp
-          convert enemies.png        -alpha off -colors 16 -type Palette enemies.bmp
+          sudo git clone --recurse-submodules --depth 1 https://github.com/alekmaul/pvsneslib.git /opt/pvsneslib
+          sudo chown -R "$USER":"$USER" /opt/pvsneslib
+          export PVSNESLIB_HOME=/opt/pvsneslib
+          make -C /opt/pvsneslib/compiler -j"$(nproc)"
+          make -C /opt/pvsneslib/tools -j"$(nproc)"
+          make -C /opt/pvsneslib/tools install
+          make -C /opt/pvsneslib/compiler install
+          make -C /opt/pvsneslib/pvsneslib -j"$(nproc)"
 
-          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i forgotten_pass.bmp
-          gfx4snes -s 8  -o 16 -u 16 -p -e 0 -m -i title_bg.bmp
-          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i player.bmp
-          gfx4snes -s 16 -o 16 -u 16 -p -e 0    -i enemies.bmp
-
-          echo "Converted files:"
-          ls -la *.pic *.map *.pal
-
-      - name: Build
+      - name: Export PVSNESLIB_HOME & link devkitsnes/bin
         run: |
-          make -j1
-          echo "==== Files after build ===="
-          ls -la
-          find . -name "*.sfc" -o -name "*.sym"
+          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
+          mkdir -p /opt/pvsneslib/devkitsnes/bin /opt/pvsneslib/devkitsnes/tools
+          for tool in gfx4snes gfx2snes smconv snesbrr bin2txt constify snestools tmx2snes 816-opt fnt4snes snesromusage; do
+            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
+            if [ -n "$BIN" ]; then
+              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/tools/$tool"
+              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
+            fi
+          done
+          for tool in wla-65816 wla-spc700 wlalink; do
+            BIN=$(find /opt/pvsneslib/compiler /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
+            if [ -n "$BIN" ]; then
+              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
+            fi
+          done
 
-      - name: Upload ROM
+      - name: Build ROM
+        run: |
+          GFX=/opt/pvsneslib/devkitsnes/tools/gfx4snes
+
+          # gfx4snes needs indexed PNGs with <=16 colors
+          for img in assets/title/title_bg.png assets/tiles/forgotten_pass.png \
+                     assets/sprites/player.png assets/sprites/enemies.png; do
+            test -f "$img"
+            convert "$img" -alpha off -colors 16 -type Palette PNG8:"$img"
+            identify -format "%f: %[type] %k colors\n" "$img"
+          done
+
+          for img in assets/title/title_bg.png assets/tiles/forgotten_pass.png; do
+            "$GFX" -s 8 -o 16 -u 16 -p -e 0 -m -i "$img"
+          done
+          for img in assets/sprites/player.png assets/sprites/enemies.png; do
+            "$GFX" -s 16 -o 16 -u 16 -p -e 0 -i "$img"
+          done
+
+          make
+
+      - name: Upload SNES ROM Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: the-silent-sword
-          path: |
-            **/*.sfc
-            **/*.sym
-          if-no-files-found: warn
+          name: the-silent-sword-sfc
+          path: the_silent_sword.sfc
