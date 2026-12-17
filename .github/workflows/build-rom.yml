@@ -36,7 +36,7 @@ jobs:
           test -f $PVSNESLIB_HOME/pvsneslib/include/snes.h && echo "snes.h found" || (echo "snes.h MISSING" && exit 1)
           which 816-tcc wla-65816 wlalink gfx4snes || true
 
-      - name: Convert graphics (optional – remove if your Makefile already does this)
+      - name: Convert graphics (optional)
         run: |
           GFX=gfx4snes
           for img in assets/title/title_bg.png assets/tiles/forgotten_pass.png; do
@@ -51,12 +51,18 @@ jobs:
           done
 
       - name: Build ROM
-        run: make
+        run: |
+          make -j1
+          echo "==== Files after build ===="
+          ls -la
+          echo "==== Looking for .sfc / .sym / linkfile ===="
+          find . -name "*.sfc" -o -name "*.sym" -o -name "linkfile" | head -20
 
       - name: Upload SNES ROM Artifact
         uses: actions/upload-artifact@v4
         with:
           name: the-silent-sword-sfc
           path: |
-            *.sfc
-            the_silent_sword.sfc
+            **/*.sfc
+            **/*.sym
+          if-no-files-found: error
