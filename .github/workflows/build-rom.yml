@@ -42,9 +42,10 @@ jobs:
           echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
           mkdir -p /opt/pvsneslib/devkitsnes/bin
           for tool in gfx4snes gfx2snes smconv snesbrr bin2txt constify snestools tmx2snes 816-opt fnt4snes snesromusage wla-65816 wla-spc700 wlalink; do
-            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
-            if [ -n "$BIN" ]; then
-              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
+            DEST="/opt/pvsneslib/devkitsnes/bin/$tool"
+            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" ! -path "$DEST" 2>/dev/null | head -n 1)
+            if [ -n "$BIN" ] && [ ! -e "$DEST" ]; then
+              ln -sf "$BIN" "$DEST"
             fi
           done
 
