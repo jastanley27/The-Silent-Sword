@@ -83,3 +83,8 @@ sfx_hit_brr:
 .incbin "sfx_hit.brr"
 sfx_hit_brr_end:
 .ends
+
+.SECTION ".rodata_music" SUPERFREE
+SOUNDBANK__:
+    .INCBIN "soundbank.bnk"
+.ENDS
