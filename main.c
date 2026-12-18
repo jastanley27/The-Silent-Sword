@@ -1,6 +1,8 @@
 /*
- * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS / Level 2: THE ASHEN KEEP
- * Parallax sky (BG2) + ruined foreground (BG1) + BG3 text HUD.
+ * KUROGANE: THE SILENT SWORD
+ * Act I: THE SUNKEN CAUSEWAY (Archon Vael)
+ * Act II: THE BELL-FOUNDRY RELIQUARY (The Hollow Cantor)
+ * WS Trio #179 anchored: Deep Lyons Blue (#1C4286), Red Orange (#DD4027), Golden Yellow (#F3A257).
  */
 #include <snes.h>
 #include "game.h"
@@ -10,6 +12,11 @@
 #endif
 
 #define SNES_RGB(r, g, b) ((u16)(((b) & 31) << 10) | (((g) & 31) << 5) | ((r) & 31))
+
+/* WS Trio #179 in 5-bit SNES RGB */
+#define RGB_LYONS_BLUE  SNES_RGB(3, 8, 17)
+#define RGB_RED_ORANGE  SNES_RGB(28, 8, 5)
+#define RGB_GOLD_YELLOW SNES_RGB(30, 20, 11)
 
 extern char master_pal, master_pal_end;
 extern char flash_pal, flash_pal_end;
@@ -35,7 +42,7 @@ Player player;
 Enemy enemies[ENEMY_COUNT];
 s16 camera_x = 0;
 
-/* VRAM word addresses (Mode 1) */
+/* Mode 1 VRAM word map */
 #define BG1_TILE_ADDR     0x0000
 #define SPRITE_TILE_ADDR  0x4000
 #define BG2_TILE_ADDR     0x5000
@@ -56,18 +63,19 @@ s16 camera_x = 0;
 #define WAVE_OAM        40
 #define ENEMY_OAM(i)    (8 + ((i) << 2))
 
+/* Last registered BRR = index 0; previous = index 1 */
 #define SND_SWORD 0
 #define SND_HIT   1
 
 #define ENEMY_SHEET_BYTES 4096
 #define DASH_SPEED        4
 #define DASH_FRAMES       10
-#define DASH_COOLDOWN     26
+#define DASH_COOLDOWN     24
 
 #define OVERLAP(a0, a1, b0, b1) ((a0) < (b1) && (b0) < (a1))
 
 static const u8 E_SPD[4]  = {  1,  2,  2,   2 };
-static const u8 E_DMG[4]  = { 12, 10, 10,  16 };
+static const u8 E_DMG[4]  = { 12, 10, 11,  16 };
 static const u8 E_L[4]    = {  8,  6,  2,   4 };
 static const u8 E_R[4]    = { 24, 26, 30,  28 };
 static const u8 E_T[4]    = {  4,  4, 14,   2 };
@@ -76,11 +84,11 @@ static const s8 BOB[8]    = { 0, 1, 2, 3, 3, 2, 1, 0 };
 
 static const s16 LV_X[2 * ENEMY_COUNT] = {
     210, 340, 450, 560, 660, 740, 800, 920,
-    200, 310, 410, 500, 590, 690, 790, 930
+    196, 304, 404, 504, 592, 690, 792, 932
 };
 static const u8 LV_T[2 * ENEMY_COUNT] = {
     ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER, ENEMY_WRAITH,
-    ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_WRAITH, ENEMY_BOSS,
+    ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_WRAITH,  ENEMY_BOSS,
     ENEMY_WRAITH,  ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER,
     ENEMY_WRAITH,  ENEMY_HOUND,   ENEMY_SOLDIER, ENEMY_BOSS
 };
@@ -93,7 +101,7 @@ static u8 parry_flash;
 static u8 hurt_flash;
 static u8 last_dmg_taken;
 static u8 boss_announced;
-static u8 msg_id;        /* 0 none, 1 banner, 2 parry, 3 boss, 4 hurt, 5 rage */
+static u8 msg_id;        /* 0 none, 1 act, 2 deflect, 3 boss, 4 hurt, 5 rage */
 static u8 msg_timer;
 static u8 title_blink;
 static u8 wave_active;
@@ -102,6 +110,7 @@ static s8 wave_dir;
 static u8 wave_dist;
 static u8 current_level;
 static u8 weapon_tier;
+static u8 audio_ready;
 static brrsamples sword_sound;
 static brrsamples hit_sound;
 
@@ -123,12 +132,14 @@ static void add_ember(u8 v) {
 }
 
 static void setup_hud_palette(void) {
-    setPaletteColor(1, SNES_RGB(31, 31, 31));
-    setPaletteColor(2, SNES_RGB(28, 22, 10));
-    setPaletteColor(3, SNES_RGB(4, 4, 6));
+    /* Preserve CGRAM 0 for BG1/BG2 backdrop; style BG3 text slots */
+    setPaletteColor(1, RGB_GOLD_YELLOW);
+    setPaletteColor(2, RGB_RED_ORANGE);
+    setPaletteColor(3, RGB_LYONS_BLUE);
 }
 
 static void play_sfx(u8 id, u8 vol) {
+    if (!audio_ready) return;
     spcPlaySoundV(id, vol);
     spcProcess();
 }
@@ -186,12 +197,12 @@ static void load_graphics(void) {
 
     dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
     dmaCopyCGram(&flash_pal, 128 + BLADE_PAL * 16, 16);
-    setPaletteColor(128 + BLADE_PAL * 16 + 1, SNES_RGB(31, 26, 10));
-    setPaletteColor(128 + BLADE_PAL * 16 + 2, SNES_RGB(31, 16, 4));
+    setPaletteColor(128 + BLADE_PAL * 16 + 1, RGB_GOLD_YELLOW);
+    setPaletteColor(128 + BLADE_PAL * 16 + 2, RGB_RED_ORANGE);
 
     for (c = 0; c < 16; c++) {
         setPaletteColor(128 + HURT_PAL * 16 + c,
-                        (c == 0) ? SNES_RGB(0, 0, 0) : SNES_RGB(31, 4, 4));
+                        (c == 0) ? SNES_RGB(0, 0, 0) : RGB_RED_ORANGE);
     }
 }
 
@@ -260,6 +271,7 @@ static void init_level(u8 level) {
     player.swing_hits = 0;
     player.anim_frame = PLAYER_FRAME_IDLE;
     player.anim_timer = 0;
+    player.combo_step = 0;
     camera_x = 0;
 
     for (i = 0; i < ENEMY_COUNT; i++) {
@@ -288,11 +300,11 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
         if (player.guard_timer <= PARRY_WINDOW) {
             player.invuln_timer = 20;
             parry_flash = 6;
-            add_ember(20);
+            add_ember(24);
             hitstop = 6;
             shake = 3;
             msg_id = 2;
-            msg_timer = 40;
+            msg_timer = 45;
             play_sfx(SND_SWORD, 15);
             return 2;
         }
@@ -376,14 +388,14 @@ static void check_player_attack(void) {
     s16 ax0, ax1, ay0, ay1, ex0, ex1, ey0, ey1;
 
     if (player.plunge) {
-        dmg = PLUNGE_DAMAGE + (weapon_tier ? 4 : 0);
+        dmg = PLUNGE_DAMAGE + (weapon_tier ? 5 : 0);
         if (player.facing) { ax0 = player.x - 10; ax1 = player.x + 22; }
         else               { ax0 = player.x + 10; ax1 = player.x + 42; }
         ay0 = player.y + 10; ay1 = player.y + 40;
     } else {
         if (!player.attacking) return;
         if (player.attack_timer > ATTACK_ACTIVE_HI || player.attack_timer < ATTACK_ACTIVE_LO) return;
-        dmg = PLAYER_DAMAGE + (weapon_tier ? 3 : 0);
+        dmg = PLAYER_DAMAGE + (weapon_tier ? 4 : 0) + ((player.combo_step == 2) ? 4 : 0);
         if (player.facing) { ax0 = player.x - (weapon_tier ? 14 : 8); ax1 = player.x + 14; }
         else               { ax0 = player.x + 18; ax1 = player.x + (weapon_tier ? 46 : 40); }
         ay0 = player.y + 4; ay1 = player.y + 27;
@@ -487,6 +499,7 @@ static void update_player(u16 pad, u16 down) {
             if (player.on_ground) {
                 player.attacking = 1;
                 player.attack_timer = ATTACK_FRAMES;
+                player.combo_step = (player.combo_step + 1) % 3;
             } else {
                 player.plunge = 1;
             }
@@ -784,57 +797,52 @@ static void update_hud(void) {
     clear_text();
 
     if (current_state == STATE_TITLE) {
-        consoleDrawText(8, 3, "THE SILENT SWORD");
-        consoleDrawText(4, 5, "- DARK FANTASY ACTION -");
-        consoleDrawText(1, 26, "B:JMP Y:CUT R:GRD A:DSH X:WAVE");
-        consoleDrawText(8, 24, "AIR + Y = DIVE STRIKE");
+        consoleDrawText(8, 3, "KUROGANE: SILENT SWORD");
+        consoleDrawText(4, 5, "- BELL-WARDEN CHRONICLE -");
+        consoleDrawText(1, 26, "B:JMP Y:CUT R:DEF A:DSH X:CLEAV");
+        consoleDrawText(7, 24, "AIR + Y = DIVE STRIKE");
         title_blink = 0xFF;
     } else if (current_state == STATE_PLAYING || current_state == STATE_PAUSED) {
         consoleDrawText(1, 1, "HP");
         draw_bar(4, 1, player.hp, player.max_hp, 10);
         if (hurt_vis)               consoleDrawText(15, 1, "HURT!");
         else if (player.blocking) consoleDrawText(15, 1, "GUARD");
-        consoleDrawText(21, 1, "KILLS");
+        consoleDrawText(21, 1, "SLAIN");
         draw_num3(27, 1, kills);
-        consoleDrawText(1, 2, "EMBR");
+        consoleDrawText(1, 2, "KURO");
         draw_bar(6, 2, player.ember, 100, 10);
-        if (weapon_tier) consoleDrawText(18, 2, "BLADE+2");
+        if (weapon_tier) consoleDrawText(18, 2, "SUN-EDGE");
         else if (player.ember >= WAVE_COST) consoleDrawText(18, 2, "X READY");
         if (boss_vis) {
-            if (current_level == 1) {
-                consoleDrawText(1, 3, "GATEKEEPER");
-                draw_bar(12, 3, boss_hp, enemies[BOSS_INDEX].max_hp, 12);
-            } else {
-                consoleDrawText(1, 3, "HOLLOW KING");
-                draw_bar(13, 3, boss_hp, enemies[BOSS_INDEX].max_hp, 12);
-            }
+            consoleDrawText(1, 3, current_level == 1 ? "ARCHON VAEL" : "HOLLOW CANTOR");
+            draw_bar(15, 3, boss_hp, enemies[BOSS_INDEX].max_hp, 10);
         }
         if (shown_msg == 4) {
             consoleDrawText(10, 4, "TOOK -");
             draw_num3(15, 4, last_dmg_taken);
             consoleDrawText(19, 4, "DMG!");
         } else if (shown_msg == 5) {
-            consoleDrawText(9, 4, "BOSS ENRAGED!");
+            consoleDrawText(9, 4, "CANTOR ENRAGED!");
         } else if (shown_msg == 1) {
-            consoleDrawText(current_level == 1 ? 7 : 9, 4,
-                            current_level == 1 ? "THE FORGOTTEN PASS" : "THE ASHEN KEEP");
+            consoleDrawText(current_level == 1 ? 6 : 6, 4,
+                            current_level == 1 ? "THE SUNKEN CAUSEWAY" : "BELL-FOUNDRY RELIQUARY");
         } else if (shown_msg == 2) {
-            consoleDrawText(12, 4, "PARRY!");
+            consoleDrawText(11, 4, "DEFLECT!");
         } else if (shown_msg == 3) {
             consoleDrawText(5, 4,
-                            current_level == 1 ? "THE GATEKEEPER AWAKENS" : "THE HOLLOW KING RISES");
+                            current_level == 1 ? "ARCHON VAEL AWAKENS" : "THE HOLLOW CANTOR RISES");
         }
         if (current_state == STATE_PAUSED) consoleDrawText(13, 13, "PAUSED");
     } else if (current_state == STATE_GAMEOVER) {
-        consoleDrawText(8, 12, "YOU HAVE FALLEN");
+        consoleDrawText(8, 12, "THE BELL FALLS SILENT");
         consoleDrawText(6, 14, "PRESS START TO RETRY");
     } else if (current_state == STATE_LEVEL_CLEAR) {
         if (current_level == 1) {
-            consoleDrawText(6, 12, "THE GATEKEEPER FALLS");
-            consoleDrawText(10, 13, "STAGE CLEAR");
-            consoleDrawText(4, 15, "PRESS START FOR STAGE 2");
+            consoleDrawText(6, 12, "ARCHON VAEL FALLS");
+            consoleDrawText(10, 13, "ACT I CLEAR");
+            consoleDrawText(4, 15, "PRESS START FOR ACT II");
         } else {
-            consoleDrawText(5, 12, "THE HOLLOW KING FALLS");
+            consoleDrawText(5, 12, "HOLLOW CANTOR FALLS");
             consoleDrawText(3, 13, "THE SILENT SWORD PREVAILS");
             consoleDrawText(10, 15, "PRESS START");
         }
@@ -863,7 +871,7 @@ static void fade_out(void) {
     u8 b;
     for (b = 15; b > 0; b--) {
         setBrightness(b);
-        spcProcess();
+        if (audio_ready) spcProcess();
         WaitForVBlank();
         oamUpdate();
         WaitForVBlank();
@@ -875,7 +883,7 @@ static void fade_in(void) {
     u8 b;
     for (b = 1; b <= 15; b++) {
         setBrightness(b);
-        spcProcess();
+        if (audio_ready) spcProcess();
         WaitForVBlank();
         oamUpdate();
         WaitForVBlank();
@@ -914,13 +922,24 @@ static void start_level(u8 level) {
     fade_in();
 }
 
-void main(void) {
-    u16 pad, down;
-    u8 i;
-
+static void init_audio(void) {
+    audio_ready = 0;
     spcBoot();
     spcSetBank(&SOUNDBANK__);
     spcAllocateSoundRegion(12);
+    spcSetSoundEntry(15, 8, 4, (&sfx_hit_brr_end - &sfx_hit_brr), &sfx_hit_brr, &hit_sound);
+    spcSetSoundEntry(12, 8, 4, (&sfx_sword_brr_end - &sfx_sword_brr), &sfx_sword_brr, &sword_sound);
+    spcStop();
+    spcLoad(0);
+    spcSetModuleVolume(127);
+    spcPlay(0);
+    spcProcess();
+    audio_ready = 1;
+}
+
+void main(void) {
+    u16 pad, down;
+    u8 i;
 
     consoleInit();
     consoleSetTextMapPtr(HUD_MAP_ADDR);
@@ -928,14 +947,7 @@ void main(void) {
     consoleInitDefaultText(0);
     setup_hud_palette();
 
-    spcSetSoundEntry(15, 8, 4, (&sfx_hit_brr_end - &sfx_hit_brr), &sfx_hit_brr, &hit_sound);
-    spcSetSoundEntry(12, 8, 4, (&sfx_sword_brr_end - &sfx_sword_brr), &sfx_sword_brr, &sword_sound);
-
-    spcStop();
-    spcLoad(0);
-    spcSetModuleVolume(127);
-    spcPlay(0);
-    spcProcess();
+    init_audio();
 
     load_graphics();
     hide_sprites();
@@ -1004,7 +1016,7 @@ void main(void) {
         }
 
         update_hud();
-        spcProcess();
+        if (audio_ready) spcProcess();
         WaitForVBlank();
         oamUpdate();
     }
