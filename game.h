@@ -25,6 +25,11 @@
 #define PARRY_WINDOW   8     /* frames after pressing guard that count as a parry */
 #define PARRY_STUN     50
 #define KILL_HEAL      8
+#define PLUNGE_DAMAGE  20    /* Y while airborne: dive strike */
+#define WAVE_DAMAGE    12    /* X: sword wave */
+#define WAVE_COST      30    /* ember cost of a wave */
+#define WAVE_SPEED     4
+#define WAVE_RANGE     150   /* pixels travelled before it fades */
 #define CHASE_RANGE    140
 #define BOSS_ARENA_X   640
 
@@ -75,6 +80,11 @@ typedef struct {
     u8 guard_timer;  /* frames since guard was pressed (parry window) */
     u8 invuln_timer;
     u8 hurt_timer;   /* input lock while recoiling */
+    u8 dash_timer;   /* >0 while dashing (invulnerable) */
+    u8 dash_cd;      /* frames until the next dash is allowed */
+    u8 plunge;       /* 1 while diving (airborne Y attack) */
+    u8 ember;        /* 0..100, fuels the sword wave */
+    u8 cast_timer;   /* wave casting pose */
     s8 knock;        /* horizontal recoil, decays to 0 */
     u8 swing_hits;   /* bitmask of enemies already hit by this swing */
     u8 anim_frame;
