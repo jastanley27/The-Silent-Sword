@@ -1,84 +1,71 @@
-#!/usr/bin/env python3
-"""Wrap a mono 16-bit WAV into a minimal Impulse Tracker module for smconv.
-
-usage: tools_make_it.py INPUT.wav OUTPUT.it
-
-The module has 1 instrument, 1 looping sample and one 64-row pattern whose
-length equals the sample length (speed 6 / tempo 120 -> 0.125 s per row), so
-the song loops seamlessly. Uncompressed signed 16-bit PCM, instrument mode,
-single channel: everything SNESMod/smconv require.
-"""
 import struct
 import sys
 import wave
 
 
-def build(pcm, rate):
-    n = len(pcm) // 2
-    assert n % 16 == 0, 'sample length must be a multiple of 16 (BRR block size)'
-    rows = 64
-    secs = n / float(rate)
-    # row duration = speed*2.5/tempo ; choose tempo so 64 rows == sample length
-    speed = 6
-    tempo = round(rows * speed * 2.5 / secs)
-    assert 32 <= tempo <= 255, tempo
+def write_it_from_wav(wav_path: str, it_path: str) -> None:
+    with wave.open(wav_path, "rb") as wf:
+        sr = wf.getframerate()
+        nch = wf.getnchannels()
+        sw = wf.getsampwidth()
+        raw = wf.readframes(wf.getnframes())
 
-    ordnum, insnum, smpnum, patnum = 2, 1, 1, 1
-    hdr_len = 192 + ordnum + 4 * (insnum + smpnum + patnum)
-    ins_off = hdr_len
-    smp_off = ins_off + 554
-    pat_off = smp_off + 80
-    pat_data = bytes([0x81, 0x03, 60, 1, 0]) + bytes(rows - 1)      # C-5 inst 1 on row 0
-    pat_blob = struct.pack('<HH4x', len(pat_data), rows) + pat_data
-    data_off = pat_off + len(pat_blob)
+    if sw == 2:
+        samples = list(struct.unpack("<" + "h" * (len(raw) // 2), raw))
+    else:
+        samples = [((b - 128) << 8) for b in raw]
 
-    h = bytearray()
-    h += b'IMPM' + b'THE SILENT SWORD'.ljust(26, b'\0')
-    h += struct.pack('<BB', 4, 16)
-    h += struct.pack('<HHHH', ordnum, insnum, smpnum, patnum)
-    h += struct.pack('<HHHH', 0x0214, 0x0214, 0x0001 | 0x0004 | 0x0008, 0)   # stereo|instruments|linear
-    h += struct.pack('<BBBBBB', 128, 80, speed, tempo, 128, 0)              # GV MV IS IT Sep PWD
-    h += struct.pack('<HII', 0, 0, 0)                                      # msg len, msg off, reserved
-    h += bytes([32] * 8 + [32 | 128] * 56)                                  # channel pan (8 used)
-    h += bytes([64] * 64)                                                   # channel volume
-    assert len(h) == 192
-    h += bytes([0, 255])                                                    # orders
-    h += struct.pack('<I', ins_off) + struct.pack('<I', smp_off) + struct.pack('<I', pat_off)
+    if nch == 2:
+        samples = [(samples[i] + samples[i + 1]) // 2 for i in range(0, len(samples), 2)]
 
-    ins = bytearray()
-    ins += b'IMPI' + b'theme'.ljust(12, b'\0') + b'\0'
-    ins += struct.pack('<BBBHbBBBBBHBB', 0, 0, 0, 256, 0, 60, 128, 32 | 128, 0, 0, 0x0214, 0, 0)
-    ins += b'Theme'.ljust(26, b'\0')
-    ins += struct.pack('<BBBBH', 0, 0, 0, 0, 0)
-    for note in range(120):
-        ins += bytes([note, 1])
-    ins += bytes(82 * 3)                                                    # no envelopes
-    ins += bytes(4)
-    assert len(ins) == 554, len(ins)
+    # Trim/pad to 16-byte-aligned sample length for BRR loop compatibility
+    aligned_len = max(16, (len(samples) // 16) * 16)
+    samples = samples[:aligned_len]
+    pcm8 = bytes(max(0, min(255, ((s >> 8) + 128))) for s in samples)
 
-    smp = bytearray()
-    smp += b'IMPS' + b'theme.wav'.ljust(12, b'\0') + b'\0'
-    smp += struct.pack('<BBB', 64, 1 | 2 | 16, 64)                          # GvL, flags(16bit,loop), Vol
-    smp += b'Theme'.ljust(26, b'\0')
-    smp += struct.pack('<BB', 1, 32)                                        # Cvt signed, DfP
-    smp += struct.pack('<IIIIIII', n, 0, n, rate, 0, 0, data_off)
-    smp += bytes(4)
-    assert len(smp) == 80, len(smp)
+    # Minimal IT header (192 bytes) + 1 order + 1 sample + 1 pattern
+    title = b"KUROGANE THEME\x00".ljust(26, b"\x00")
+    ord_num, ins_num, smp_num, pat_num = 1, 0, 1, 1
+    flags = 0x0009      # Instrument/linear slides + sample mode
+    special = 0x0000
+    header = bytearray(192)
+    header[0:4] = b"IMPM"
+    header[4:30] = title
+    struct.pack_into("<HHHHHH", header, 32, ord_num, ins_num, smp_num, pat_num, 0x0214, 0x0200)
+    struct.pack_into("<HHBBBBBB", header, 46, flags, special, 128, 128, 6, 125, 128, 0)
+    header[64:128] = bytes([64] * 64)
+    header[128:192] = bytes([32] * 64)
 
-    return bytes(h) + bytes(ins) + bytes(smp) + pat_blob + pcm, (tempo, secs)
+    orders = bytes([0, 255])
+    smp_offset = 192 + len(orders) + 4  # 4-byte para pointers
+    pat_offset = smp_offset + 80
 
+    # Sample header (80 bytes) with loop enabled
+    smp = bytearray(80)
+    smp[0:4] = b"IMPS"
+    smp[4:16] = b"BELL_PAD\x00\x00\x00\x00"
+    struct.pack_into("<BBBB", smp, 18, 64, 0x11, 64, 0)  # vol=64, loop=1
+    struct.pack_into("<IIII", smp, 20, aligned_len, 0, aligned_len, sr)
+    smp[36] = 128
+    data_offset = pat_offset + 8 + 16
+    struct.pack_into("<I", smp, 72, data_offset)
 
-def main(src, dst):
-    with wave.open(src, 'rb') as w:
-        assert w.getnchannels() == 1 and w.getsampwidth() == 2
-        rate = w.getframerate()
-        pcm = w.readframes(w.getnframes())
-    blob, (tempo, secs) = build(pcm, rate)
-    open(dst, 'wb').write(blob)
-    print('%s: %d bytes, %.2fs @ %d Hz, tempo %d' % (dst, len(blob), secs, rate, tempo))
+    # Compact 1-row/16-row note pattern (row 0 plays C-5 on ch 1)
+    pat_data = bytes([1, 60, 1, 64, 0])
+    pat_hdr = struct.pack("<HHHH", len(pat_data), 16, 0, 0)
+
+    para_ptrs = struct.pack("<I", pat_offset)
+    with open(it_path, "wb") as out:
+        out.write(header)
+        out.write(orders)
+        out.write(para_ptrs)
+        out.write(smp)
+        out.write(pat_hdr)
+        out.write(pat_data)
+        out.write(pcm8)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     if len(sys.argv) != 3:
-        raise SystemExit('usage: tools_make_it.py INPUT.wav OUTPUT.it')
-    main(sys.argv[1], sys.argv[2])
+        sys.exit("Usage: tools_make_it.py <in.wav> <out.it>")
+    write_it_from_wav(sys.argv[1], sys.argv[2])
