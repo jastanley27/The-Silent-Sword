@@ -4,36 +4,39 @@
 #include <snes.h>
 
 /* Level / screen */
-#define SCREEN_WIDTH   256
-#define LEVEL_WIDTH    1024
-#define CAMERA_MAX     (LEVEL_WIDTH - SCREEN_WIDTH)
-#define GROUND_Y       160   /* sprite top; 32px tall sprite stands on y=192 */
+#define SCREEN_WIDTH     256
+#define LEVEL_WIDTH      1024
+#define CAMERA_MAX       (LEVEL_WIDTH - SCREEN_WIDTH)
+#define GROUND_Y         160   /* sprite top; 32px tall sprite stands on y=192 */
 
 /* Gameplay tuning */
-#define ENEMY_COUNT    8
-#define BOSS_INDEX     7
-#define PLAYER_SPEED   2
-#define JUMP_SPEED     (-9)
-#define JUMP_CUT       (-3)
-#define ATTACK_FRAMES  18    /* 18..13 wind-up, 12..6 active, 5..1 recovery */
+#define ENEMY_COUNT      8
+#define BOSS_INDEX       7
+#define PLAYER_SPEED     2
+#define JUMP_SPEED       (-9)
+#define JUMP_CUT         (-3)
+#define COYOTE_FRAMES    6
+#define JUMP_BUF_FRAMES  6
+#define ATK_BUF_FRAMES   6
+#define ATTACK_FRAMES    18    /* 18..13 wind-up, 12..6 active, 5..1 recovery */
 #define ATTACK_ACTIVE_HI 12
 #define ATTACK_ACTIVE_LO 6
-#define INVULN_FRAMES  45
-#define HURT_FRAMES    14
-#define HIT_STUN       16
-#define PLAYER_DAMAGE  15
-#define PARRY_WINDOW   8     /* frames after pressing guard that count as a parry */
-#define PARRY_STUN     50
-#define KILL_HEAL      8
-#define PLUNGE_DAMAGE  20    /* Y while airborne: dive strike */
-#define WAVE_DAMAGE    12    /* X: sword wave */
-#define WAVE_COST      30    /* ember cost of a wave */
-#define WAVE_SPEED     4
-#define WAVE_RANGE     150   /* pixels travelled before it fades */
-#define CHASE_RANGE    140
-#define BOSS_ARENA_X   640
+#define INVULN_FRAMES    45
+#define HURT_FRAMES      14
+#define HIT_STUN         16
+#define PLAYER_DAMAGE    15
+#define PARRY_WINDOW     8     /* frames after pressing guard that count as a parry */
+#define PARRY_STUN       50
+#define KILL_HEAL        8
+#define PLUNGE_DAMAGE    20    /* Y while airborne: dive strike */
+#define WAVE_DAMAGE      12    /* X: sword wave */
+#define WAVE_COST        30    /* ember cost of a wave */
+#define WAVE_SPEED       4
+#define WAVE_RANGE       150   /* pixels travelled before it fades */
+#define CHASE_RANGE      140
+#define BOSS_ARENA_X     640
 
-/* Player sprite sheet: 8 frames of 32x32 in two rows (see tools_art.py) */
+/* Player sprite sheet: 8 frames of 32x32 in two rows */
 #define PLAYER_FRAME_IDLE   0
 #define PLAYER_FRAME_WALK1  1
 #define PLAYER_FRAME_WALK2  2
@@ -52,10 +55,10 @@ typedef enum {
 } GameState;
 
 typedef enum {
-    ENEMY_SOLDIER = 0,  /* Hollow Soldier: spear thrust after a telegraph  */
-    ENEMY_WRAITH,       /* Ashen Wraith:   hovers, then swoops             */
-    ENEMY_HOUND,        /* Iron Hound:     pounces in a straight line      */
-    ENEMY_BOSS          /* Gatekeeper:     slam + charge, enrages at half  */
+    ENEMY_SOLDIER = 0,  /* Hollow Soldier: spear thrust after telegraph */
+    ENEMY_WRAITH,       /* Ashen Wraith:   hovers, then swoops          */
+    ENEMY_HOUND,        /* Iron Hound:     pounces in a straight line   */
+    ENEMY_BOSS          /* Gatekeeper / Hollow King: slam + charge      */
 } EnemyType;
 
 typedef enum {
@@ -72,40 +75,44 @@ typedef struct {
     s16 vx, vy;
     u8 hp;
     u8 max_hp;
-    u8 facing;       /* 0 = right, 1 = left */
+    u8 facing;          /* 0 = right, 1 = left */
     u8 on_ground;
+    u8 coyote_timer;
+    u8 jump_buf;
+    u8 atk_buf;
     u8 attacking;
     u8 attack_timer;
     u8 blocking;
-    u8 guard_timer;  /* frames since guard was pressed (parry window) */
+    u8 guard_timer;     /* frames since guard was pressed (parry window) */
     u8 invuln_timer;
-    u8 hurt_timer;   /* input lock while recoiling */
-    u8 dash_timer;   /* >0 while dashing (invulnerable) */
-    u8 dash_cd;      /* frames until the next dash is allowed */
-    u8 plunge;       /* 1 while diving (airborne Y attack) */
-    u8 ember;        /* 0..100, fuels the sword wave */
-    u8 cast_timer;   /* wave casting pose */
-    s8 knock;        /* horizontal recoil, decays to 0 */
-    u8 swing_hits;   /* bitmask of enemies already hit by this swing */
+    u8 hurt_timer;      /* input lock while recoiling */
+    u8 dash_timer;      /* >0 while dashing (invulnerable) */
+    u8 dash_cd;         /* frames until next dash */
+    u8 plunge;          /* 1 while diving (airborne Y attack) */
+    u8 ember;           /* 0..100, fuels sword wave */
+    u8 cast_timer;      /* wave casting pose */
+    s8 knock;           /* horizontal recoil, decays to 0 */
+    u8 swing_hits;      /* bitmask of enemies hit by current swing */
     u8 anim_frame;
     u8 anim_timer;
 } Player;
 
 typedef struct {
     s16 x, y;
-    s16 base_y;      /* resting height (wraith hovers) */
-    s16 vx;          /* movement speed in pixels/frame */
-    s16 dash;        /* signed dash velocity while attacking */
-    u8 type;         /* EnemyType */
+    s16 base_y;
+    s16 vx;
+    s16 dash;
+    u8 type;
     u8 hp;
     u8 max_hp;
     u8 active;
-    u8 state;        /* EnemyState */
+    u8 state;
     u8 timer;
-    u8 hit_timer;    /* >0 = white hit flash */
-    u8 dealt;        /* this attack already connected */
-    u8 facing;       /* 0 = right, 1 = left */
+    u8 hit_timer;
+    u8 dealt;
+    u8 facing;
     s8 knock;
+    u8 enraged;         /* latched once boss drops to <=50% HP */
 } Enemy;
 
 extern GameState current_state;
