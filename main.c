@@ -246,4 +246,143 @@ static void draw_sprites(void) {
     s16 sx;
     u8 hide_player;
 
-    /* Blink during invulnerability frames
+    /* Blink during invulnerability frames */
+    hide_player = (player.invuln_timer > 0) && ((player.invuln_timer & 2) != 0);
+
+    sx = player.x - camera_x;
+    if (hide_player) {
+        oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
+    } else {
+        oamSet(0, sx, player.y, 3, player.facing, 0,
+               player.anim_frame * FRAME_TILES, PLAYER_PAL);
+        oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
+    }
+
+    /* Enemies: 32x32, flipped toward player */
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        id = ENEMY_OAM(i);
+        sx = enemies[i].x - camera_x;
+
+        if (!enemies[i].active || sx < -32 || sx > SCREEN_WIDTH) {
+            oamSetEx(id, OBJ_LARGE, OBJ_HIDE);
+        } else {
+            oamSet(id, sx, enemies[i].y, 2, enemies[i].facing, 0,
+                   enemy_tile_base + enemies[i].type * FRAME_TILES,
+                   ENEMY_PAL);
+            oamSetEx(id, OBJ_LARGE, OBJ_SHOW);
+        }
+    }
+}
+
+static void hide_sprites(void) {
+    u8 i;
+
+    oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        oamSetEx(ENEMY_OAM(i), OBJ_LARGE, OBJ_HIDE);
+    }
+}
+
+static void update_hud(void) {
+    u8 boss_hp = enemies[4].active ? enemies[4].hp : 0;
+
+    if (current_state == last_hud_state &&
+        player.hp == last_hud_hp &&
+        boss_hp == last_hud_boss_hp) {
+        return;
+    }
+
+    consoleDrawText(0, 0, "                                ");
+    consoleDrawText(0, 1, "                                ");
+    consoleDrawText(0, 13, "                                ");
+    consoleDrawText(0, 15, "                                ");
+
+    if (current_state == STATE_TITLE) {
+        consoleDrawText(7, 13, "THE SILENT SWORD");
+        consoleDrawText(6, 15, "PRESS START TO BEGIN");
+    } else if (current_state == STATE_PLAYING || current_state == STATE_PAUSED) {
+        consoleDrawText(1, 0, "HP:%3d  %s", player.hp, player.blocking ? "GUARD" : "     ");
+        if (enemies[4].active && (player.x > 640)) {
+            consoleDrawText(17, 0, "BOSS:%3d", boss_hp);
+        }
+        if (current_state == STATE_PAUSED) {
+            consoleDrawText(12, 13, "PAUSED");
+        }
+    } else if (current_state == STATE_GAMEOVER) {
+        consoleDrawText(11, 13, "GAME OVER");
+        consoleDrawText(6, 15, "PRESS START FOR TITLE");
+    } else if (current_state == STATE_LEVEL_CLEAR) {
+        consoleDrawText(10, 13, "STAGE CLEAR");
+        consoleDrawText(6, 15, "PRESS START FOR TITLE");
+    }
+
+    last_hud_state = current_state;
+    last_hud_hp = player.hp;
+    last_hud_boss_hp = boss_hp;
+}
+
+static void go_title(void) {
+    hide_sprites();
+    camera_x = 0;
+    bgSetScroll(0, 0, 0);
+    current_state = STATE_TITLE;
+    last_hud_state = (GameState)0xFF;
+}
+
+void main(void) {
+    u16 pad;
+    u16 down;
+
+    consoleInit();
+    consoleSetTextMapPtr(0x6C00);
+    consoleSetTextGfxPtr(0x5000);
+    consoleInitText(0, 16, &forgotten_pass_pal);
+
+    load_graphics();
+    hide_sprites();
+
+    /* Mode 1: BG1 = level, BG2 = disabled, BG3 = HUD text */
+    setMode(BG_MODE1, 0);
+    bgSetDisable(1);
+    bgSetEnable(2);
+
+    bgSetScroll(0, 0, 0);
+    setScreenOn();
+
+    current_state = STATE_TITLE;
+    update_hud();
+
+    while (1) {
+        pad  = padsCurrent(0);
+        down = padsDown(0);
+
+        if (current_state == STATE_TITLE) {
+            if (down & (KEY_START | KEY_A)) {
+                init_level_1();
+                current_state = STATE_PLAYING;
+            }
+        } else if (current_state == STATE_PLAYING) {
+            if (down & KEY_START) {
+                current_state = STATE_PAUSED;
+            } else {
+                update_player(pad);
+                update_enemies();
+                check_combat_collisions();
+                bgSetScroll(0, camera_x, 0);
+                draw_sprites();
+            }
+        } else if (current_state == STATE_PAUSED) {
+            if (down & KEY_START) {
+                current_state = STATE_PLAYING;
+            }
+        } else {
+            if (down & (KEY_START | KEY_A)) {
+                go_title();
+            }
+        }
+
+        update_hud();
+        WaitForVBlank();
+        oamUpdate();
+    }
+}
