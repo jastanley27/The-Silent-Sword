@@ -147,6 +147,16 @@ static void setup_hud_palette(void) {
     setPaletteColor(3, SNES_RGB(4, 4, 6));
 }
 
+static void init_hud_layer(void) {
+    consoleSetTextMapPtr(HUD_MAP_ADDR);
+    consoleSetTextGfxPtr(HUD_TILE_ADDR);
+    consoleInitDefaultText(0);
+    bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
+    bgSetScroll(2, 0, 0);
+    bgSetEnable(2);
+    setup_hud_palette();
+}
+
 static void play_sfx(u8 id, u8 vol) {
     spcPlaySoundV(id, vol);
     spcProcess();
@@ -191,10 +201,9 @@ static void load_level_background(u8 level) {
         dmaCopyVram(&enemies2_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16,
                     ENEMY_SHEET_BYTES);
     }
-    setup_hud_palette();
+    init_hud_layer();
     bgSetEnable(0);
     bgSetEnable(1);
-    bgSetEnable(2);
 }
 
 static void load_title_background(void) {
@@ -205,10 +214,9 @@ static void load_title_background(void) {
     bgInitMapSet(0, &title_bg_map,
                  (&title_bg_map_end - &title_bg_map),
                  SC_32x32, BG1_MAP_ADDR);
-    setup_hud_palette();
+    init_hud_layer();
     bgSetEnable(0);
     bgSetDisable(1);
-    bgSetEnable(2);
 }
 
 static void load_graphics(void) {
@@ -1045,12 +1053,8 @@ void main(void) {
     spcBoot();
     spcSetBank(&SOUNDBANK__);
     spcAllocateSoundRegion(12);
-
-    consoleInit();
-    consoleSetTextMapPtr(HUD_MAP_ADDR);
-    consoleSetTextGfxPtr(HUD_TILE_ADDR);
-    consoleInitDefaultText(0);
-    setup_hud_palette();
+    spcProcess();
+    WaitForVBlank();
 
     spcSetSoundEntry(15, 8, 4,
                      (&sfx_hit_brr_end - &sfx_hit_brr),
@@ -1065,15 +1069,14 @@ void main(void) {
     spcPlay(0);
     spcProcess();
 
+    consoleInit();
     load_graphics();
     hide_sprites();
 
     setMode(BG_MODE1, BG3_MODE1_PRIORITY_HIGH);
-    bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
-    bgSetScroll(2, 0, 0);
+    init_hud_layer();
     bgSetScroll(0, 0, 0);
     bgSetScroll(1, 0, 0);
-    bgSetEnable(2);
     load_title_background();
     setScreenOn();
 
