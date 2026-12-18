@@ -83,9 +83,3 @@ sfx_hit_brr:
 .incbin "sfx_hit.brr"
 sfx_hit_brr_end:
 .ends
-
-.section ".rodata_music" superfree
-theme_brr:
-.incbin "forgotten_pass_theme.brr"
-theme_brr_end:
-.ends
