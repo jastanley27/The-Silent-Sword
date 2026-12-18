@@ -16,7 +16,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential git cmake pkg-config ca-certificates imagemagick
+          sudo apt-get install -y build-essential git cmake pkg-config ca-certificates python3-pil
 
       - name: Cache PVSnesLib toolchain
         id: cache-pvsneslib
@@ -35,33 +35,4 @@ jobs:
           make -C /opt/pvsneslib/tools -j"$(nproc)"
           make -C /opt/pvsneslib/tools install
           make -C /opt/pvsneslib/compiler install
-          make -C /opt/pvsneslib/pvsneslib -j"$(nproc)"
-
-      - name: Export PVSNESLIB_HOME & link devkitsnes/bin
-        run: |
-          echo "PVSNESLIB_HOME=/opt/pvsneslib" >> "$GITHUB_ENV"
-          mkdir -p /opt/pvsneslib/devkitsnes/bin /opt/pvsneslib/devkitsnes/tools
-          for tool in gfx4snes gfx2snes smconv snesbrr bin2txt constify snestools tmx2snes 816-opt fnt4snes snesromusage; do
-            BIN=$(find /opt/pvsneslib/tools /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
-            if [ -n "$BIN" ]; then
-              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/tools/$tool"
-              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
-            fi
-          done
-          for tool in wla-65816 wla-spc700 wlalink; do
-            BIN=$(find /opt/pvsneslib/compiler /opt/pvsneslib/devkitsnes -type f -name "$tool" 2>/dev/null | head -n 1)
-            if [ -n "$BIN" ]; then
-              ln -sf "$BIN" "/opt/pvsneslib/devkitsnes/bin/$tool"
-            fi
-          done
-
-      - name: Build ROM
-        run: |
-          make assets
-          make
-
-      - name: Upload SNES ROM Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: the-silent-sword-sfc
-          path: the_silent_sword.sfc
+          make -C /opt/pvsneslib/pvsneslib -j"$(n
