@@ -14,6 +14,8 @@
 #define BG3_MODE1_PRIORITY_HIGH 0x08
 #endif
 
+#define SNES_RGB(r, g, b) ((u16)(((b) & 31) << 10) | (((g) & 31) << 5) | ((r) & 31))
+
 /* Graphics + audio exported from data.asm / soundbank.asm */
 extern char master_pal, master_pal_end;
 extern char flash_pal, flash_pal_end;
@@ -140,20 +142,20 @@ static void add_ember(u8 v) {
 
 /* Force crisp, high-contrast BG3 text colors in CGRAM palette 0 (2bpp) */
 static void setup_hud_palette(void) {
-    setPaletteColor(0, RGB(0, 0, 0));       /* transparent / backdrop */
-    setPaletteColor(1, RGB(31, 31, 31));    /* crisp white glyph fill */
-    setPaletteColor(2, RGB(28, 22, 10));    /* warm gold accent */
-    setPaletteColor(3, RGB(4, 4, 6));       /* dark drop-shadow edge */
+    setPaletteColor(0, SNES_RGB(0, 0, 0));       /* transparent / backdrop */
+    setPaletteColor(1, SNES_RGB(31, 31, 31));    /* crisp white glyph fill */
+    setPaletteColor(2, SNES_RGB(28, 22, 10));    /* warm gold accent */
+    setPaletteColor(3, SNES_RGB(4, 4, 6));       /* dark drop-shadow edge */
 }
 
 static void update_backdrop_flash(void) {
     if (hurt_flash > 0) {
         /* Crimson border/backdrop pulse when taking damage */
-        setPaletteColor(0, RGB(24, 2, 2));
+        setPaletteColor(0, SNES_RGB(24, 2, 2));
     } else if (parry_flash > 0) {
-        setPaletteColor(0, RGB(18, 16, 4));
+        setPaletteColor(0, SNES_RGB(18, 16, 4));
     } else {
-        setPaletteColor(0, RGB(0, 0, 0));
+        setPaletteColor(0, SNES_RGB(0, 0, 0));
     }
 }
 
@@ -229,12 +231,13 @@ static void load_graphics(void) {
 
     /* Upgraded blade palette -> sprite palette 2 (bright ember/gold tint) */
     dmaCopyCGram(&flash_pal, 128 + BLADE_PAL * 16, 16);
-    setPaletteColor(128 + BLADE_PAL * 16 + 1, RGB(31, 26, 10));
-    setPaletteColor(128 + BLADE_PAL * 16 + 2, RGB(31, 16, 4));
+    setPaletteColor(128 + BLADE_PAL * 16 + 1, SNES_RGB(31, 26, 10));
+    setPaletteColor(128 + BLADE_PAL * 16 + 2, SNES_RGB(31, 16, 4));
 
     /* Crimson hurt palette -> sprite palette 3 */
     for (c = 0; c < 16; c++) {
-        setPaletteColor(128 + HURT_PAL * 16 + c, (c == 0) ? RGB(0, 0, 0) : RGB(31, 4, 4));
+        setPaletteColor(128 + HURT_PAL * 16 + c,
+                        (c == 0) ? SNES_RGB(0, 0, 0) : SNES_RGB(31, 4, 4));
     }
 }
 
@@ -329,7 +332,6 @@ static void init_level(u8 level) {
 /* ------------------------------------------------------------------ */
 static void play_damage_audio(u8 vol) {
     spcPlaySoundV(SND_HIT, vol);
-    spcSetSoundFreq(SND_HIT, 0x0240);
     spcProcess();
 }
 
