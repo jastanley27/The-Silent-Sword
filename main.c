@@ -1,5 +1,5 @@
 /*
- * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS / Level 2: THE ASHEN KEEP
+ * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS
  * Parallax sky (BG2) + ruined foreground (BG1) + BG3 text HUD.
  * Combat: telegraphed enemy attacks, guard + parry, dash, dive strike (Y in
  * the air), sword wave (X, costs ember), hit-stop, shake.
@@ -198,7 +198,8 @@ static void load_graphics(void) {
        see load_level_background(). */
 
     /* White flash palette -> sprite palette 1 (CGRAM 128 + 16) */
-    dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
+    dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16,
+                 (&flash_pal_end - &flash_pal));
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,7 +353,7 @@ static void damage_enemy(u8 i, u8 dmg, s8 dir) {
     enemies[i].knock = (t == ENEMY_BOSS) ? 2 : 5;
     if (dir < 0) enemies[i].knock = -enemies[i].knock;
 
-    /* The Gatekeeper / Hollow King has super-armor while winding up or attacking */
+    /* The Gatekeeper has super-armor while winding up or attacking */
     if (t != ENEMY_BOSS ||
         (enemies[i].state != ES_WINDUP && enemies[i].state != ES_ATTACK)) {
         enemies[i].state = ES_STUN;
@@ -640,7 +641,8 @@ static void update_enemy(u8 i) {
 
     dx = player.x - e->x;
     adx = iabs16(dx);
-    rage = (e->type == ENEMY_BOSS && e->hp <= (e->max_hp >> 1)) ? 1 : 0;
+    rage = (e->type == ENEMY_BOSS &&
+            e->hp <= (e->max_hp >> 1) + ((current_level > 1) ? (e->max_hp >> 2) : 0)) ? 1 : 0;
 
     if (e->knock != 0) {
         e->x += e->knock;

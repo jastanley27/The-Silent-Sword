@@ -2,7 +2,7 @@
 """Synthesize THE SILENT SWORD's audio (original composition, needs numpy).
 
 Writes forgotten_pass_theme.wav (8 s seamless loop, A minor: Am - F - Dm - E),
-sfx_sword.wav and sfx_hit.wav as 16 kHz mono 16-bit. The Makefile then
+sfx_sword.wav and sfx_hit.wav as 8 kHz mono 16-bit (theme is 16 kHz). The Makefile then
 resamples the theme to 6 kHz and encodes everything to BRR with snesbrr.
 """
 import wave
@@ -160,17 +160,22 @@ def sfx_hit():
     return sig / np.max(np.abs(sig)) * 0.9
 
 
-def save(name, x):
+def to_8k(x):
+    """SFX are played at PITCH 4 = 8 kHz, so store them at 8 kHz."""
+    return lowpass(x, 3400)[::2]
+
+
+def save(name, x, sr=SR):
     pcm = np.clip(x * 32767, -32768, 32767).astype('<i2')
     with wave.open(name, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(2)
-        w.setframerate(SR)
+        w.setframerate(sr)
         w.writeframes(pcm.tobytes())
-    print(name, len(x) / SR, 's')
+    print(name, len(x) / sr, 's @', sr, 'Hz')
 
 
 if __name__ == '__main__':
     save('forgotten_pass_theme.wav', theme())
-    save('sfx_sword.wav', sfx_sword())
-    save('sfx_hit.wav', sfx_hit())
+    save('sfx_sword.wav', to_8k(sfx_sword()), SR // 2)
+    save('sfx_hit.wav', to_8k(sfx_hit()), SR // 2)

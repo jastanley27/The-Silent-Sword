@@ -442,6 +442,142 @@ def title_art():
 
 
 # --------------------------------------------------------------------------
+# LEVEL 2: THE ASHEN KEEP  (red-dominant take on the same trio)
+# --------------------------------------------------------------------------
+def ash_sky_layer():
+    """BG2: the keep's great hall back wall, periodic every 64 px."""
+    c = Cv(256, 256)
+    dither(c, 0, 60, DP, BD)
+    dither(c, 60, 120, BD, DP)
+    dither(c, 120, 160, DP, EM)
+    dither(c, 160, 192, EM, RU)
+    c.rect(0, 193, 255, 223, EM)
+    for x0 in range(0, 256, 64):
+        # stone courses
+        for y in range(8, 190, 16):
+            c.rect(x0, y, x0 + 63, y, IK)
+        # tall gothic window with moonlight
+        c.rect(x0 + 18, 70, x0 + 45, 150, IK)
+        c.ell(x0 + 18, 56, x0 + 45, 84, IK)
+        c.rect(x0 + 21, 72, x0 + 42, 148, BD)
+        c.ell(x0 + 21, 59, x0 + 42, 81, BD)
+        for y in range(62, 148):
+            for x in range(x0 + 21, x0 + 43):
+                if c.im.getpixel((x, y)) == BD:
+                    t = (y - 62) / 86.0
+                    c.px(x, y, BL if BAYER[y & 3][x & 3] / 16.0 < 0.65 - 0.4 * t else BX)
+        c.rect(x0 + 31, 62, x0 + 32, 148, IK)                       # mullion
+        c.rect(x0 + 21, 100, x0 + 42, 101, IK)
+        c.rect(x0 + 18, 150, x0 + 45, 153, BD)                      # sill
+        # buttress pillar between windows
+        c.rect(x0 + 52, 20, x0 + 63, 192, IK)
+        c.rect(x0 + 54, 20, x0 + 56, 192, DP)
+        c.rect(x0 + 50, 14, x0 + 63, 20, BD)
+        # ember glow washing up the wall
+    for y in range(150, 192):
+        for x in range(256):
+            if c.im.getpixel((x, y)) in (IK, DP, BD) and BAYER[y & 3][x & 3] / 16.0 < (y - 150) / 70.0:
+                c.px(x, y, RU if (x & 1) else EM)
+    return c.im
+
+
+def ash_ground_layer():
+    """BG1 foreground for the keep: columns, chains, banners, cracked ember floor."""
+    c = Cv(256, 256)
+    # floor of cracked flagstones with ember seams
+    c.rect(0, 192, 255, 223, DP)
+    for row in range(4):
+        y = 194 + row * 8
+        c.rect(0, y, 255, y + 6, BD)
+        off = 0 if row % 2 == 0 else 12
+        for x in range(-24 + off, 256, 24):
+            c.rect(x, y, x, y + 6, IK)
+        c.rect(0, y + 7, 255, y + 7, IK)
+        c.rect(0, y, 255, y, BL)
+    c.rect(0, 192, 255, 193, RD)
+    c.rect(0, 193, 255, 193, RU)
+    for (x, y, ln) in ((14, 198, 9), (70, 206, 11), (122, 196, 7), (180, 210, 13), (231, 200, 8)):
+        c.line(x, y, x + ln, y + 1, OR)
+        c.line(x + 2, y + 1, x + ln - 2, y + 2, RD)
+    # great columns with gilded capitals
+    for cx in (26, 154):
+        c.rect(cx - 12, 70, cx + 12, 191, IK)
+        c.rect(cx - 10, 70, cx + 10, 191, BD)
+        c.rect(cx - 10, 70, cx - 6, 191, BL)
+        c.rect(cx + 6, 80, cx + 10, 191, DP)
+        for y in range(84, 190, 14):
+            c.rect(cx - 10, y, cx + 10, y, IK)
+        c.rect(cx - 16, 62, cx + 16, 72, OD)
+        c.rect(cx - 16, 62, cx + 16, 64, GH)
+        c.rect(cx - 14, 72, cx + 14, 74, IK)
+        c.rect(cx - 15, 180, cx + 15, 191, OD)
+        c.rect(cx - 15, 180, cx + 15, 181, GH)
+        # wall sconce with a flame
+        c.rect(cx + 11, 118, cx + 15, 120, IK)
+        c.poly([(cx + 11, 118), (cx + 13, 108), (cx + 15, 118)], RD)
+        c.poly([(cx + 12, 118), (cx + 13, 111), (cx + 14, 118)], OR)
+    # chains and a hanging iron cage
+    for x in (96, 214):
+        for y in range(0, 62, 4):
+            c.rect(x, y, x + 1, y + 2, MI)
+    c.rect(206, 62, 222, 82, IK)
+    c.rect(208, 64, 220, 80, DP)
+    for x in range(210, 220, 3):
+        c.rect(x, 64, x, 80, IK)
+    c.rect(208, 70, 220, 70, IK)
+    # banners
+    for bx in (84, 100):
+        c.rect(bx - 2, 20, bx + 18, 22, IK)
+    c.poly([(84, 22), (100, 22), (100, 66), (92, 58), (84, 68)], RD)
+    c.poly([(84, 22), (89, 22), (89, 58), (84, 68)], RU)
+    c.rect(90, 30, 94, 40, OR); c.rect(91, 32, 93, 38, GH)
+    # braziers on the floor
+    for bx in (88, 232):
+        c.rect(bx - 1, 170, bx + 1, 191, IK)
+        c.rect(bx - 8, 164, bx + 8, 170, IK); c.rect(bx - 6, 166, bx + 6, 168, OD)
+        c.poly([(bx - 6, 164), (bx, 146), (bx + 6, 164)], RD)
+        c.poly([(bx - 4, 164), (bx, 150), (bx + 4, 164)], OR)
+        c.poly([(bx - 2, 164), (bx, 154), (bx + 2, 164)], CR)
+    # toppled blade
+    c.line(204, 191, 196, 178, MI, 1); c.rect(200, 184, 206, 185, OD)
+    return c.im
+
+
+def ash_enemy_sheet():
+    """Level 2 skins: same silhouettes recolored toward red/gold, plus new crests."""
+    base = enemy_sheet()
+    mp = {BL: RD, BH: RH, BD: RU, DP: EM, BX: OD, MI: GH, RD: OR, RH: GH, RU: BD}
+    sh = new_img(128, 64)
+    for y in range(64):
+        for x in range(128):
+            v = base.getpixel((x, y))
+            sh.putpixel((x, y), mp.get(v, v))
+    for r in (0, 32):                       # Hollow King's cape -> deep blue
+        for y in range(15 + r, 32 + r):
+            for x in range(99, 108):
+                if sh.getpixel((x, y)) == OR:
+                    sh.putpixel((x, y), BL if x > 101 else BD)
+    c = Cv(128, 64)
+    c.im = sh
+    c.d = ImageDraw.Draw(sh)
+    for r in (0, 32):
+        s = 1 if r else 0
+        # Ember Knight: blue-flame spear tip + crest
+        c.poly([(13, 3 + s + r), (15, r - 1 + max(0, s)), (18, 3 + s + r)], BX) if r + s >= 0 else None
+        c.px(30, 13 + s + r, BH); c.px(31, 14 + s + r, BX); c.px(30, 15 + s + r, BH)
+        # Cinder Wraith: three flame tendrils on the hood
+        for fx in (44, 48, 52):
+            c.poly([(fx, 4 + r + s * 2), (fx + 1, 0 + r + s * 2), (fx + 2, 4 + r + s * 2)], OR)
+        # Ash Hound: blue-flame tail
+        c.poly([(64 + 1, 14 + r), (64 + 5, 10 + r), (64 + 9, 15 + r)], BX)
+        c.poly([(64 + 3, 14 + r), (64 + 5, 12 + r), (64 + 7, 15 + r)], BH)
+        # Hollow King: crown of spikes + blue cape
+        for k, fx in enumerate((100, 104, 108, 112, 116)):
+            c.poly([(fx, 3 + s + r), (fx + 1, 0 + r), (fx + 2, 3 + s + r)], GH)
+    return sh
+
+
+# --------------------------------------------------------------------------
 # SNES export
 # --------------------------------------------------------------------------
 def bgr555(rgbv):
@@ -503,6 +639,8 @@ def main():
         'player.png': player_sheet(), 'enemies.png': enemy_sheet(),
         'forgotten_pass.png': ground_layer(), 'forgotten_sky.png': sky_layer(),
         'title_bg.png': title_art(),
+        'ashen_pass.png': ash_ground_layer(), 'ashen_sky.png': ash_sky_layer(),
+        'enemies2.png': ash_enemy_sheet(),
     }
     for fn, im in arts.items():
         im.save(fn)
@@ -511,6 +649,9 @@ def main():
     export_bg(arts['forgotten_pass.png'], 'forgotten_pass', 0, rows=28, tile_limit=1024)
     export_bg(arts['forgotten_sky.png'], 'forgotten_sky', 0, rows=28, tile_limit=255)
     export_bg(arts['title_bg.png'], 'title_bg', 0, rows=28, tile_limit=1024)
+    export_sprites(arts['enemies2.png'], 'enemies2')
+    export_bg(arts['ashen_pass.png'], 'ashen_pass', 0, rows=28, tile_limit=1024)
+    export_bg(arts['ashen_sky.png'], 'ashen_sky', 0, rows=28, tile_limit=255)
     write_pal('master.pal', PAL_RGB)
     write_pal('flash.pal', [PAL_RGB[0]] + [PAL_RGB[CR]] * 15)   # hit-flash sprite palette
     print('assets written')
