@@ -16,7 +16,7 @@ extern char player_pal, player_pal_end;
 extern char enemies_pic, enemies_pic_end;
 extern char enemies_pal, enemies_pal_end;
 
-extern char tilfont, palfont;
+extern char tilfont;
 
 GameState current_state = STATE_TITLE;
 Player player;
@@ -28,6 +28,8 @@ u8 bgm_volume = 100;
 #define BG1_TILE_ADDR     0x0000
 #define SPRITE_TILE_ADDR  0x4000
 #define BG1_MAP_ADDR      0x6800
+#define HUD_MAP_ADDR      0x6C00
+#define HUD_TILE_ADDR     0x5000
 
 /* Sprites are 32x32 frames in a 4-frame row: frame n starts at tile n*4. */
 #define FRAME_TILES  4
@@ -36,10 +38,12 @@ u8 bgm_volume = 100;
 #define PLAYER_PAL 0
 #define ENEMY_PAL  1
 
-/* OAM ids: player = 0, enemy i = 4 + i*4 */
-#define ENEMY_OAM(i) (4 + ((i) << 2))
+/* OAM ids: player = 0, sword = 4, enemy i = 8 + i*4 */
+#define SWORD_OAM       4
+#define ENEMY_OAM(i)    (8 + ((i) << 2))
 
 static u16 enemy_tile_base;
+static u16 sword_tile_base;
 static GameState last_hud_state = (GameState)0xFF;
 static u8 last_hud_hp = 0xFF;
 static u8 last_hud_boss_hp = 0xFF;
@@ -90,6 +94,8 @@ static void init_level_1(void) {
 }
 
 static void load_graphics(void) {
+    u16 player_tiles;
+
     /* BG1 tiles + palette */
     bgInitTileSet(0, &forgotten_pass_pic, &forgotten_pass_pal, 0,
                   (&forgotten_pass_pic_end - &forgotten_pass_pic),
@@ -105,8 +111,12 @@ static void load_graphics(void) {
                   &player_pal, (&player_pal_end - &player_pal),
                   PLAYER_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
 
+    /* Reuse slash frame tiles for the swinging sword overlay if sheet has 4 frames */
+    player_tiles = ((u16)(&player_pic_end - &player_pic)) >> 5;
+    sword_tile_base = (player_tiles >= 16) ? (PLAYER_FRAME_SLASH * FRAME_TILES) : 0;
+
     /* Enemy tiles after player tiles, aligned to 16-tile row */
-    enemy_tile_base = ((((u16)(&player_pic_end - &player_pic)) >> 5) + 15) & 0xFFF0;
+    enemy_tile_base = (player_tiles + 15) & 0xFFF0;
     dmaCopyVram(&enemies_pic, SPRITE_TILE_ADDR + enemy_tile_base * 16,
                 (&enemies_pic_end - &enemies_pic));
 
@@ -248,7 +258,9 @@ static void draw_sprites(void) {
     u8 i;
     u8 id;
     s16 sx;
+    s16 slash_x;
     u8 hide_player;
+    u8 flip_y;
 
     /* Blink during invulnerability frames */
     hide_player = (player.invuln_timer > 0) && ((player.invuln_timer & 2) != 0);
@@ -260,6 +272,17 @@ static void draw_sprites(void) {
         oamSet(0, sx, player.y, 3, player.facing, 0,
                player.anim_frame * FRAME_TILES, PLAYER_PAL);
         oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
+    }
+
+    /* Swinging sword arc sprite during active attack frames */
+    if (player.attacking && player.attack_timer > 2) {
+        slash_x = player.facing ? (sx - 20) : (sx + 20);
+        flip_y = (player.attack_timer < (ATTACK_FRAMES >> 1)) ? 1 : 0;
+        oamSet(SWORD_OAM, slash_x, player.y, 3, player.facing, flip_y,
+               sword_tile_base, PLAYER_PAL);
+        oamSetEx(SWORD_OAM, OBJ_LARGE, OBJ_SHOW);
+    } else {
+        oamSetEx(SWORD_OAM, OBJ_LARGE, OBJ_HIDE);
     }
 
     /* Enemies: 32x32, flipped toward player */
@@ -282,6 +305,7 @@ static void hide_sprites(void) {
     u8 i;
 
     oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
+    oamSetEx(SWORD_OAM, OBJ_LARGE, OBJ_HIDE);
     for (i = 0; i < ENEMY_COUNT; i++) {
         oamSetEx(ENEMY_OAM(i), OBJ_LARGE, OBJ_HIDE);
     }
@@ -355,9 +379,9 @@ void main(void) {
     u16 down;
 
     consoleInit();
-    consoleSetTextMapPtr(0x6C00);
-    consoleSetTextGfxPtr(0x5000);
-    consoleInitText(0, 16, &tilfont, &palfont);
+    consoleSetTextMapPtr(HUD_MAP_ADDR);
+    consoleSetTextGfxPtr(HUD_TILE_ADDR);
+    consoleInitText(0, 16, &tilfont);
 
     load_graphics();
     hide_sprites();
@@ -367,6 +391,9 @@ void main(void) {
     bgSetDisable(1);
     bgSetEnable(2);
 
+    /* Ensure BG3 (text layer) sits above BG1 and sprites */
+    bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
+    bgSetScroll(2, 0, 0);
     bgSetScroll(0, 0, 0);
     setScreenOn();
 
