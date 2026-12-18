@@ -1,11 +1,6 @@
 /*
  * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS / Level 2: THE ASHEN KEEP
  * Parallax sky (BG2) + ruined foreground (BG1) + BG3 text HUD.
- * Combat: telegraphed enemy attacks, guard + parry, dash, dive strike (Y in
- * the air), sword wave (X, costs ember), hit-stop, shake.
- * Two stages: the Forgotten Pass and the Ashen Keep.
- * Music = tracker module (soundbank), effects = streamed BRR samples.
- * Palette: WS Color Trio #179 (see tools_art.py).
  */
 #include <snes.h>
 #include "game.h"
@@ -16,7 +11,6 @@
 
 #define SNES_RGB(r, g, b) ((u16)(((b) & 31) << 10) | (((g) & 31) << 5) | ((r) & 31))
 
-/* Graphics + audio exported from data.asm / soundbank */
 extern char master_pal, master_pal_end;
 extern char flash_pal, flash_pal_end;
 extern char forgotten_pass_pic, forgotten_pass_pic_end;
@@ -41,11 +35,7 @@ Player player;
 Enemy enemies[ENEMY_COUNT];
 s16 camera_x = 0;
 
-/*
- * VRAM word addresses (Mode 1)
- *   0x0000 BG1 tiles (<=1024)   0x4000 OBJ tiles (256)   0x5000 BG2 tiles
- *   0x6000 BG3 font             0x6800 BG1 map  0x6C00 BG2 map  0x7000 BG3 map
- */
+/* VRAM word addresses (Mode 1) */
 #define BG1_TILE_ADDR     0x0000
 #define SPRITE_TILE_ADDR  0x4000
 #define BG2_TILE_ADDR     0x5000
@@ -54,28 +44,25 @@ s16 camera_x = 0;
 #define BG2_MAP_ADDR      0x6C00
 #define HUD_MAP_ADDR      0x7000
 
-/* Sheets are 128x64: 8 frames of 32x32. Frame f -> tile ((f>>2)*64)+((f&3)*4) */
 #define FRAME_TILE(f)     ((((f) >> 2) << 6) + (((f) & 3) << 2))
 #define ENEMY_TILE_BASE   128
 
-#define MAIN_PAL   0     /* sprite palette 0 = master trio palette */
-#define FLASH_PAL  1     /* sprite palette 1 = white hit flash     */
-#define BLADE_PAL  2     /* sprite palette 2 = upgraded blade FX   */
-#define HURT_PAL   3     /* sprite palette 3 = crimson hurt flash  */
+#define MAIN_PAL   0
+#define FLASH_PAL  1
+#define BLADE_PAL  2
+#define HURT_PAL   3
 
-/* OAM ids: player = 0, slash fx = 4, enemy i = 8 + i*4 */
 #define SLASH_OAM       4
 #define WAVE_OAM        40
 #define ENEMY_OAM(i)    (8 + ((i) << 2))
 
-/* PVSnesLib: sound index 0 = the LAST sound registered, 1 = the one before. */
 #define SND_SWORD 0
 #define SND_HIT   1
 
 #define ENEMY_SHEET_BYTES 4096
 #define DASH_SPEED        4
 #define DASH_FRAMES       10
-#define DASH_COOLDOWN     28
+#define DASH_COOLDOWN     26
 
 #define OVERLAP(a0, a1, b0, b1) ((a0) < (b1) && (b0) < (a1))
 
@@ -94,8 +81,8 @@ static const s16 LV_X[2 * ENEMY_COUNT] = {
 static const u8 LV_T[2 * ENEMY_COUNT] = {
     ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER, ENEMY_WRAITH,
     ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_WRAITH, ENEMY_BOSS,
-    ENEMY_WRAITH, ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER,
-    ENEMY_WRAITH, ENEMY_HOUND, ENEMY_SOLDIER, ENEMY_BOSS
+    ENEMY_WRAITH,  ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER,
+    ENEMY_WRAITH,  ENEMY_HOUND,   ENEMY_SOLDIER, ENEMY_BOSS
 };
 
 static u16 frame_ctr;
@@ -106,7 +93,7 @@ static u8 parry_flash;
 static u8 hurt_flash;
 static u8 last_dmg_taken;
 static u8 boss_announced;
-static u8 msg_id;        /* 0 none, 1 banner, 2 parry, 3 boss, 4 hurt */
+static u8 msg_id;        /* 0 none, 1 banner, 2 parry, 3 boss, 4 hurt, 5 rage */
 static u8 msg_timer;
 static u8 title_blink;
 static u8 wave_active;
@@ -127,14 +114,12 @@ static u8 last_hud_kills = 0xFF;
 static u8 last_hud_msg = 0xFF;
 static u8 last_hud_ember = 0xFF;
 static u8 last_hud_hurt = 0xFF;
+static u8 last_hud_tier = 0xFF;
 
-static s16 iabs16(s16 v) {
-    return (v < 0) ? -v : v;
-}
+static s16 iabs16(s16 v) { return (v < 0) ? -v : v; }
 
 static void add_ember(u8 v) {
-    if (player.ember + v > 100) player.ember = 100;
-    else player.ember += v;
+    player.ember = (player.ember + v > 100) ? 100 : (u8)(player.ember + v);
 }
 
 static void setup_hud_palette(void) {
@@ -148,44 +133,31 @@ static void play_sfx(u8 id, u8 vol) {
     spcProcess();
 }
 
-/* ------------------------------------------------------------------ */
-/* Graphics loading                                                    */
-/* ------------------------------------------------------------------ */
 static void load_level_background(u8 level) {
     if (level == 1) {
         bgInitTileSet(0, &forgotten_pass_pic, &master_pal, 0,
                       (&forgotten_pass_pic_end - &forgotten_pass_pic),
-                      (&master_pal_end - &master_pal),
-                      BG_16COLORS, BG1_TILE_ADDR);
+                      (&master_pal_end - &master_pal), BG_16COLORS, BG1_TILE_ADDR);
         bgInitMapSet(0, &forgotten_pass_map,
-                     (&forgotten_pass_map_end - &forgotten_pass_map),
-                     SC_32x32, BG1_MAP_ADDR);
+                     (&forgotten_pass_map_end - &forgotten_pass_map), SC_32x32, BG1_MAP_ADDR);
         bgInitTileSet(1, &forgotten_sky_pic, &master_pal, 0,
                       (&forgotten_sky_pic_end - &forgotten_sky_pic),
-                      (&master_pal_end - &master_pal),
-                      BG_16COLORS, BG2_TILE_ADDR);
+                      (&master_pal_end - &master_pal), BG_16COLORS, BG2_TILE_ADDR);
         bgInitMapSet(1, &forgotten_sky_map,
-                     (&forgotten_sky_map_end - &forgotten_sky_map),
-                     SC_32x32, BG2_MAP_ADDR);
-        dmaCopyVram(&enemies_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16,
-                    ENEMY_SHEET_BYTES);
+                     (&forgotten_sky_map_end - &forgotten_sky_map), SC_32x32, BG2_MAP_ADDR);
+        dmaCopyVram(&enemies_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16, ENEMY_SHEET_BYTES);
     } else {
         bgInitTileSet(0, &ashen_pass_pic, &master_pal, 0,
                       (&ashen_pass_pic_end - &ashen_pass_pic),
-                      (&master_pal_end - &master_pal),
-                      BG_16COLORS, BG1_TILE_ADDR);
+                      (&master_pal_end - &master_pal), BG_16COLORS, BG1_TILE_ADDR);
         bgInitMapSet(0, &ashen_pass_map,
-                     (&ashen_pass_map_end - &ashen_pass_map),
-                     SC_32x32, BG1_MAP_ADDR);
+                     (&ashen_pass_map_end - &ashen_pass_map), SC_32x32, BG1_MAP_ADDR);
         bgInitTileSet(1, &ashen_sky_pic, &master_pal, 0,
                       (&ashen_sky_pic_end - &ashen_sky_pic),
-                      (&master_pal_end - &master_pal),
-                      BG_16COLORS, BG2_TILE_ADDR);
+                      (&master_pal_end - &master_pal), BG_16COLORS, BG2_TILE_ADDR);
         bgInitMapSet(1, &ashen_sky_map,
-                     (&ashen_sky_map_end - &ashen_sky_map),
-                     SC_32x32, BG2_MAP_ADDR);
-        dmaCopyVram(&enemies2_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16,
-                    ENEMY_SHEET_BYTES);
+                     (&ashen_sky_map_end - &ashen_sky_map), SC_32x32, BG2_MAP_ADDR);
+        dmaCopyVram(&enemies2_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16, ENEMY_SHEET_BYTES);
     }
     setup_hud_palette();
     bgSetEnable(0);
@@ -196,11 +168,9 @@ static void load_level_background(u8 level) {
 static void load_title_background(void) {
     bgInitTileSet(0, &title_bg_pic, &master_pal, 0,
                   (&title_bg_pic_end - &title_bg_pic),
-                  (&master_pal_end - &master_pal),
-                  BG_16COLORS, BG1_TILE_ADDR);
+                  (&master_pal_end - &master_pal), BG_16COLORS, BG1_TILE_ADDR);
     bgInitMapSet(0, &title_bg_map,
-                 (&title_bg_map_end - &title_bg_map),
-                 SC_32x32, BG1_MAP_ADDR);
+                 (&title_bg_map_end - &title_bg_map), SC_32x32, BG1_MAP_ADDR);
     setup_hud_palette();
     bgSetEnable(0);
     bgSetDisable(1);
@@ -215,7 +185,6 @@ static void load_graphics(void) {
                   MAIN_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
 
     dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
-
     dmaCopyCGram(&flash_pal, 128 + BLADE_PAL * 16, 16);
     setPaletteColor(128 + BLADE_PAL * 16 + 1, SNES_RGB(31, 26, 10));
     setPaletteColor(128 + BLADE_PAL * 16 + 2, SNES_RGB(31, 16, 4));
@@ -226,9 +195,6 @@ static void load_graphics(void) {
     }
 }
 
-/* ------------------------------------------------------------------ */
-/* Level setup                                                         */
-/* ------------------------------------------------------------------ */
 static void spawn_enemy(u8 i, s16 x, u8 type) {
     u8 hit_budget;
 
@@ -253,6 +219,7 @@ static void spawn_enemy(u8 i, s16 x, u8 type) {
     enemies[i].dealt = 0;
     enemies[i].facing = 1;
     enemies[i].knock = 0;
+    enemies[i].enraged = 0;
 }
 
 static void init_level(u8 level) {
@@ -274,6 +241,9 @@ static void init_level(u8 level) {
     player.max_hp = 100;
     player.facing = 0;
     player.on_ground = 1;
+    player.coyote_timer = COYOTE_FRAMES;
+    player.jump_buf = 0;
+    player.atk_buf = 0;
     player.attacking = 0;
     player.attack_timer = 0;
     player.blocking = 0;
@@ -308,9 +278,6 @@ static void init_level(u8 level) {
     last_hud_state = (GameState)0xFF;
 }
 
-/* ------------------------------------------------------------------ */
-/* Combat helpers                                                      */
-/* ------------------------------------------------------------------ */
 static u8 hurt_player(u8 dmg, s16 src_x) {
     s8 dir;
 
@@ -335,11 +302,11 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
         hurt_flash = 6;
         last_dmg_taken = dmg;
         play_sfx(SND_HIT, 12);
-        if (player.hp > dmg) player.hp -= dmg; else player.hp = 1;
+        player.hp = (player.hp > dmg) ? (u8)(player.hp - dmg) : 1;
         return 1;
     }
 
-    if (player.hp > dmg) player.hp -= dmg; else player.hp = 0;
+    player.hp = (player.hp > dmg) ? (u8)(player.hp - dmg) : 0;
     player.invuln_timer = INVULN_FRAMES;
     player.hurt_timer = HURT_FRAMES;
     hurt_flash = 16;
@@ -348,15 +315,15 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
     msg_timer = 45;
     player.knock = dir * 4;
     player.attacking = 0;
+    player.atk_buf = 0;
     player.plunge = 0;
     player.vy = -4;
     player.on_ground = 0;
+    player.coyote_timer = 0;
     shake = 8;
     hitstop = 4;
     play_sfx(SND_HIT, 15);
-    if (player.hp == 0) {
-        current_state = STATE_GAMEOVER;
-    }
+    if (player.hp == 0) current_state = STATE_GAMEOVER;
     return 0;
 }
 
@@ -364,8 +331,7 @@ static void kill_enemy(u8 i) {
     enemies[i].active = 0;
     if (kills < 99) kills++;
     add_ember(15);
-    if (player.hp + KILL_HEAL < player.max_hp) player.hp += KILL_HEAL;
-    else player.hp = player.max_hp;
+    player.hp = (player.hp + KILL_HEAL < player.max_hp) ? (u8)(player.hp + KILL_HEAL) : player.max_hp;
     if (enemies[i].type == ENEMY_BOSS) {
         weapon_tier = 1;
         current_state = STATE_LEVEL_CLEAR;
@@ -373,31 +339,35 @@ static void kill_enemy(u8 i) {
 }
 
 static void damage_enemy(u8 i, u8 dmg, s8 dir) {
-    u8 t;
+    Enemy *e = &enemies[i];
+    u8 t = e->type;
 
-    t = enemies[i].type;
-    if (enemies[i].hp > dmg) enemies[i].hp -= dmg;
-    else enemies[i].hp = 0;
-
-    enemies[i].hit_timer = 5;
+    e->hp = (e->hp > dmg) ? (u8)(e->hp - dmg) : 0;
+    e->hit_timer = 5;
     hitstop = 4;
     shake = 3;
     add_ember(10);
     play_sfx(SND_HIT, 12);
 
-    if (enemies[i].hp == 0) {
+    if (e->hp == 0) {
         kill_enemy(i);
         return;
     }
 
-    enemies[i].knock = (t == ENEMY_BOSS) ? 2 : 5;
-    if (dir < 0) enemies[i].knock = -enemies[i].knock;
+    if (t == ENEMY_BOSS && !e->enraged && e->hp <= (e->max_hp >> 1)) {
+        e->enraged = 1;
+        msg_id = 5;
+        msg_timer = 75;
+        shake = 6;
+    }
 
-    if (t != ENEMY_BOSS ||
-        (enemies[i].state != ES_WINDUP && enemies[i].state != ES_ATTACK)) {
-        enemies[i].state = ES_STUN;
-        enemies[i].timer = HIT_STUN;
-        enemies[i].dealt = 1;
+    e->knock = (t == ENEMY_BOSS) ? 2 : 5;
+    if (dir < 0) e->knock = -e->knock;
+
+    if (t != ENEMY_BOSS || (e->state != ES_WINDUP && e->state != ES_ATTACK)) {
+        e->state = ES_STUN;
+        e->timer = HIT_STUN;
+        e->dealt = 1;
     }
 }
 
@@ -409,16 +379,14 @@ static void check_player_attack(void) {
         dmg = PLUNGE_DAMAGE + (weapon_tier ? 4 : 0);
         if (player.facing) { ax0 = player.x - 10; ax1 = player.x + 22; }
         else               { ax0 = player.x + 10; ax1 = player.x + 42; }
-        ay0 = player.y + 10;
-        ay1 = player.y + 40;
+        ay0 = player.y + 10; ay1 = player.y + 40;
     } else {
         if (!player.attacking) return;
         if (player.attack_timer > ATTACK_ACTIVE_HI || player.attack_timer < ATTACK_ACTIVE_LO) return;
         dmg = PLAYER_DAMAGE + (weapon_tier ? 3 : 0);
         if (player.facing) { ax0 = player.x - (weapon_tier ? 14 : 8); ax1 = player.x + 14; }
         else               { ax0 = player.x + 18; ax1 = player.x + (weapon_tier ? 46 : 40); }
-        ay0 = player.y + 4;
-        ay1 = player.y + 27;
+        ay0 = player.y + 4; ay1 = player.y + 27;
     }
 
     for (i = 0; i < ENEMY_COUNT; i++) {
@@ -427,10 +395,8 @@ static void check_player_attack(void) {
         if (player.swing_hits & bit) continue;
 
         t = enemies[i].type;
-        ex0 = enemies[i].x + E_L[t];
-        ex1 = enemies[i].x + E_R[t];
-        ey0 = enemies[i].y + E_T[t];
-        ey1 = enemies[i].y + E_B[t];
+        ex0 = enemies[i].x + E_L[t]; ex1 = enemies[i].x + E_R[t];
+        ey0 = enemies[i].y + E_T[t]; ey1 = enemies[i].y + E_B[t];
         if (!(OVERLAP(ax0, ax1, ex0, ex1) && OVERLAP(ay0, ay1, ey0, ey1))) continue;
 
         player.swing_hits |= bit;
@@ -461,16 +427,13 @@ static void update_wave(void) {
 
     if (wave_dir > 0) { wx0 = wave_x + 12; wx1 = wave_x + 34; }
     else              { wx0 = wave_x - 2;  wx1 = wave_x + 18; }
-    wy0 = wave_y + 2;
-    wy1 = wave_y + 30;
+    wy0 = wave_y + 2; wy1 = wave_y + 30;
 
     for (i = 0; i < ENEMY_COUNT; i++) {
         if (!enemies[i].active) continue;
         t = enemies[i].type;
-        ex0 = enemies[i].x + E_L[t];
-        ex1 = enemies[i].x + E_R[t];
-        ey0 = enemies[i].y + E_T[t];
-        ey1 = enemies[i].y + E_B[t];
+        ex0 = enemies[i].x + E_L[t]; ex1 = enemies[i].x + E_R[t];
+        ey0 = enemies[i].y + E_T[t]; ey1 = enemies[i].y + E_B[t];
         if (OVERLAP(wx0, wx1, ex0, ex1) && OVERLAP(wy0, wy1, ey0, ey1)) {
             wave_active = 0;
             damage_enemy(i, WAVE_DAMAGE + (weapon_tier ? 4 : 0), wave_dir);
@@ -486,6 +449,11 @@ static void update_player(u16 pad, u16 down) {
     can_act = (player.hurt_timer == 0 && player.dash_timer == 0 && player.plunge == 0) ? 1 : 0;
     if (player.dash_cd > 0) player.dash_cd--;
     if (player.cast_timer > 0) player.cast_timer--;
+    if (player.jump_buf > 0) player.jump_buf--;
+    if (player.atk_buf > 0) player.atk_buf--;
+
+    if (down & KEY_B) player.jump_buf = JUMP_BUF_FRAMES;
+    if (down & KEY_Y) player.atk_buf = ATK_BUF_FRAMES;
 
     if (down & KEY_R) player.guard_timer = 0;
     else if ((pad & KEY_R) && player.guard_timer < 255) player.guard_timer++;
@@ -505,12 +473,15 @@ static void update_player(u16 pad, u16 down) {
             if (player.invuln_timer < DASH_FRAMES + 2) player.invuln_timer = DASH_FRAMES + 2;
         }
 
-        if ((down & KEY_B) && player.on_ground) {
+        if (player.jump_buf > 0 && (player.on_ground || player.coyote_timer > 0)) {
             player.vy = JUMP_SPEED;
             player.on_ground = 0;
+            player.coyote_timer = 0;
+            player.jump_buf = 0;
         }
 
-        if ((down & KEY_Y) && !player.attacking) {
+        if (player.atk_buf > 0 && !player.attacking) {
+            player.atk_buf = 0;
             player.swing_hits = 0;
             play_sfx(SND_SWORD, 12);
             if (player.on_ground) {
@@ -558,11 +529,14 @@ static void update_player(u16 pad, u16 down) {
         player.y = GROUND_Y;
         player.vy = 0;
         player.on_ground = 1;
+        player.coyote_timer = COYOTE_FRAMES;
         if (player.plunge) {
             player.plunge = 0;
             shake = 5;
             play_sfx(SND_HIT, 10);
         }
+    } else if (player.coyote_timer > 0) {
+        player.coyote_timer--;
     }
 
     if (player.x < 8)                player.x = 8;
@@ -623,6 +597,7 @@ static void enemy_attack_hit(u8 i) {
 
     dmg = E_DMG[e->type];
     if (e->type == ENEMY_BOSS && e->dash == 0) dmg = 22;
+    if (e->enraged) dmg += 3;
     if (current_level > 1) dmg += 4;
 
     r = hurt_player(dmg, e->x + 16);
@@ -648,7 +623,7 @@ static void update_enemy(u8 i) {
 
     dx = player.x - e->x;
     adx = iabs16(dx);
-    rage = (e->type == ENEMY_BOSS && e->hp <= (e->max_hp >> 1)) ? 1 : 0;
+    rage = e->enraged;
 
     if (e->knock != 0) {
         e->x += e->knock;
@@ -680,7 +655,7 @@ static void update_enemy(u8 i) {
             else if (e->type == ENEMY_HOUND)  { e->timer = 16; e->dash = e->facing ? -4 : 4; }
             else if (e->type == ENEMY_WRAITH) { e->timer = 22; e->dash = e->facing ? -3 : 3; }
             else if (adx < 64)                e->timer = 10;
-            else                              { e->timer = 20; e->dash = e->facing ? -4 : 4; }
+            else                              { e->timer = 20; e->dash = e->facing ? -(4 + rage) : (4 + rage); }
         }
     } else if (e->state == ES_ATTACK) {
         e->x += e->dash;
@@ -802,7 +777,7 @@ static void update_hud(void) {
         boss_hp == last_hud_boss_hp && player.blocking == last_hud_guard &&
         boss_vis == last_hud_boss_vis && kills == last_hud_kills &&
         player.ember == last_hud_ember && shown_msg == last_hud_msg &&
-        hurt_vis == last_hud_hurt) {
+        hurt_vis == last_hud_hurt && weapon_tier == last_hud_tier) {
         return;
     }
 
@@ -838,6 +813,8 @@ static void update_hud(void) {
             consoleDrawText(10, 4, "TOOK -");
             draw_num3(15, 4, last_dmg_taken);
             consoleDrawText(19, 4, "DMG!");
+        } else if (shown_msg == 5) {
+            consoleDrawText(9, 4, "BOSS ENRAGED!");
         } else if (shown_msg == 1) {
             consoleDrawText(current_level == 1 ? 7 : 9, 4,
                             current_level == 1 ? "THE FORGOTTEN PASS" : "THE ASHEN KEEP");
@@ -872,6 +849,7 @@ static void update_hud(void) {
     last_hud_ember = player.ember;
     last_hud_msg = shown_msg;
     last_hud_hurt = hurt_vis;
+    last_hud_tier = weapon_tier;
 }
 
 static void update_title_blink(void) {
