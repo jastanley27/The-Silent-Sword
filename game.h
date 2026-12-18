@@ -3,11 +3,6 @@
 
 #include <snes.h>
 
-/* Game palette, SNES BGR555. RGB5 takes r,g,b as 0-31 (hex >> 3). */
-#define COL_RED     RGB5(27, 8, 4)    /* #dd4027 */
-#define COL_ORANGE  RGB5(30, 20, 10)  /* #f3a257 */
-#define COL_BLUE    RGB5(3, 8, 16)    /* #1c4286 */
-
 /* Level / screen */
 #define SCREEN_WIDTH   256
 #define LEVEL_WIDTH    1024
@@ -74,6 +69,5 @@ extern GameState current_state;
 extern Player player;
 extern Enemy enemies[ENEMY_COUNT];
 extern s16 camera_x;
-extern u8 bgm_volume;
 
 #endif

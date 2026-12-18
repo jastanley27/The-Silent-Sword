@@ -9,6 +9,9 @@
 extern char forgotten_pass_pic, forgotten_pass_pic_end;
 extern char forgotten_pass_map, forgotten_pass_map_end;
 extern char forgotten_pass_pal, forgotten_pass_pal_end;
+extern char title_bg_pic, title_bg_pic_end;
+extern char title_bg_map, title_bg_map_end;
+extern char title_bg_pal, title_bg_pal_end;
 
 extern char player_pic, player_pic_end;
 extern char player_pal, player_pal_end;
@@ -16,13 +19,14 @@ extern char player_pal, player_pal_end;
 extern char enemies_pic, enemies_pic_end;
 extern char enemies_pal, enemies_pal_end;
 
-extern char tilfont;
+extern char sfx_sword_brr, sfx_sword_brr_end;
+extern char sfx_hit_brr, sfx_hit_brr_end;
+extern char theme_brr, theme_brr_end;
 
 GameState current_state = STATE_TITLE;
 Player player;
 Enemy enemies[ENEMY_COUNT];
 s16 camera_x = 0;
-u8 bgm_volume = 100;
 
 /* VRAM word addresses (Mode 1) */
 #define BG1_TILE_ADDR     0x0000
@@ -49,6 +53,31 @@ static u8 last_hud_hp = 0xFF;
 static u8 last_hud_boss_hp = 0xFF;
 static u8 last_hud_guard = 0xFF;
 static u8 last_hud_boss_vis = 0xFF;
+static brrsamples sword_sound;
+static brrsamples hit_sound;
+static brrsamples theme_sound;
+
+static void load_level_background(void) {
+    bgInitTileSet(0, &forgotten_pass_pic, &forgotten_pass_pal, 0,
+                  (&forgotten_pass_pic_end - &forgotten_pass_pic),
+                  (&forgotten_pass_pal_end - &forgotten_pass_pal),
+                  BG_16COLORS, BG1_TILE_ADDR);
+
+    bgInitMapSet(0, &forgotten_pass_map,
+                 (&forgotten_pass_map_end - &forgotten_pass_map),
+                 SC_32x32, BG1_MAP_ADDR);
+}
+
+static void load_title_background(void) {
+    bgInitTileSet(0, &title_bg_pic, &title_bg_pal, 1,
+                  (&title_bg_pic_end - &title_bg_pic),
+                  (&title_bg_pal_end - &title_bg_pal),
+                  BG_16COLORS, BG1_TILE_ADDR);
+
+    bgInitMapSet(0, &title_bg_map,
+                 (&title_bg_map_end - &title_bg_map),
+                 SC_32x32, BG1_MAP_ADDR);
+}
 
 static void spawn_enemy(u8 i, s16 x, s16 y, u8 type, u8 hp, s16 speed) {
     enemies[i].x = x;
@@ -64,6 +93,9 @@ static void spawn_enemy(u8 i, s16 x, s16 y, u8 type, u8 hp, s16 speed) {
 static void init_level_1(void) {
     u8 i;
 
+    setScreenOff();
+    load_level_background();
+    setScreenOn();
     player.x = 32;
     player.y = GROUND_Y;
     player.vx = 0;
@@ -85,26 +117,16 @@ static void init_level_1(void) {
     }
 
     spawn_enemy(0, 180, GROUND_Y, ENEMY_SOLDIER, 30,  1);
-    spawn_enemy(1, 320, 130,      ENEMY_WRAITH,  25,  1);
+    spawn_enemy(1, 320, 130,      ENEMY_WRAITH,  25,  2);
     spawn_enemy(2, 460, GROUND_Y, ENEMY_HOUND,   20,  2);
     spawn_enemy(3, 640, GROUND_Y, ENEMY_SOLDIER, 30,  1);
-    spawn_enemy(4, 820, GROUND_Y, ENEMY_BOSS,   120,  1);
+    spawn_enemy(4, 820, GROUND_Y, ENEMY_BOSS,   120,  2);
 
     last_hud_state = (GameState)0xFF;
 }
 
 static void load_graphics(void) {
     u16 player_tiles;
-
-    /* BG1 tiles + palette */
-    bgInitTileSet(0, &forgotten_pass_pic, &forgotten_pass_pal, 0,
-                  (&forgotten_pass_pic_end - &forgotten_pass_pic),
-                  (&forgotten_pass_pal_end - &forgotten_pass_pal),
-                  BG_16COLORS, BG1_TILE_ADDR);
-
-    bgInitMapSet(0, &forgotten_pass_map,
-                 (&forgotten_pass_map_end - &forgotten_pass_map),
-                 SC_32x32, BG1_MAP_ADDR);
 
     /* Player tiles + palette -> sprite palette 0 */
     oamInitGfxSet(&player_pic, (&player_pic_end - &player_pic),
@@ -125,7 +147,7 @@ static void load_graphics(void) {
                  (&enemies_pal_end - &enemies_pal));
 }
 
-static void update_player(u16 pad) {
+static void update_player(u16 pad, u16 down) {
     player.vx = 0;
     player.blocking = (pad & KEY_R) ? 1 : 0;
 
@@ -134,14 +156,15 @@ static void update_player(u16 pad) {
         if (pad & KEY_RIGHT) { player.vx =  PLAYER_SPEED; player.facing = 0; }
     }
 
-    if ((pad & KEY_B) && player.on_ground) {
+    if ((down & KEY_B) && player.on_ground) {
         player.vy = JUMP_SPEED;
         player.on_ground = 0;
     }
 
-    if ((pad & KEY_Y) && !player.attacking && !player.blocking) {
+    if ((down & KEY_Y) && !player.attacking && !player.blocking) {
         player.attacking = 1;
         player.attack_timer = ATTACK_FRAMES;
+        spcPlaySoundV(0, 12);
     }
 
     if (player.attacking) {
@@ -195,13 +218,16 @@ static void update_enemies(void) {
         if (enemies[i].hit_timer > 0) enemies[i].hit_timer--;
 
         dist = player.x - enemies[i].x;
-        if (dist > 0 && dist < CHASE_RANGE) {
+        if (dist > 0 && dist < CHASE_RANGE && enemies[i].hit_timer == 0) {
             enemies[i].x += enemies[i].vx;
             enemies[i].facing = 0;
-        } else if (dist < 0 && dist > -CHASE_RANGE) {
+        } else if (dist < 0 && dist > -CHASE_RANGE && enemies[i].hit_timer == 0) {
             enemies[i].x -= enemies[i].vx;
             enemies[i].facing = 1;
         }
+
+        if (enemies[i].x < 8) enemies[i].x = 8;
+        if (enemies[i].x > LEVEL_WIDTH - 32) enemies[i].x = LEVEL_WIDTH - 32;
     }
 }
 
@@ -225,6 +251,7 @@ static void check_combat_collisions(void) {
 
                 enemies[i].hit_timer = HIT_STUN;
                 enemies[i].x += player.facing ? -10 : 10;
+                spcPlaySoundV(1, 15);
 
                 if (enemies[i].hp == 0) {
                     enemies[i].active = 0;
@@ -237,11 +264,12 @@ static void check_combat_collisions(void) {
         }
 
         /* Enemy touches player */
-        if (enemies[i].active && player.invuln_timer == 0 && !player.blocking &&
+        if (enemies[i].active && player.invuln_timer == 0 &&
             player.x >= enemies[i].x - 14 && player.x <= enemies[i].x + 14 &&
             player.y >= enemies[i].y - 20 && player.y <= enemies[i].y + 20) {
 
             dmg = (enemies[i].type == ENEMY_BOSS) ? 20 : 10;
+            if (player.blocking) dmg >>= 1;
             if (player.hp > dmg) player.hp -= dmg;
             else player.hp = 0;
 
@@ -368,6 +396,9 @@ static void update_hud(void) {
 
 static void go_title(void) {
     hide_sprites();
+    setScreenOff();
+    load_title_background();
+    setScreenOn();
     camera_x = 0;
     bgSetScroll(0, 0, 0);
     current_state = STATE_TITLE;
@@ -378,10 +409,23 @@ void main(void) {
     u16 pad;
     u16 down;
 
+    spcBoot();
+    spcAllocateSoundRegion(160);
+
     consoleInit();
     consoleSetTextMapPtr(HUD_MAP_ADDR);
     consoleSetTextGfxPtr(HUD_TILE_ADDR);
-    consoleInitText(0, 16, &tilfont);
+    consoleInitDefaultText(0);
+
+    spcSetSoundEntry(5, 8, 3,
+                     (&theme_brr_end - &theme_brr),
+                     &theme_brr, &theme_sound);
+    spcSetSoundEntry(12, 8, 4,
+                     (&sfx_sword_brr_end - &sfx_sword_brr),
+                     &sfx_sword_brr, &sword_sound);
+    spcSetSoundEntry(15, 8, 4,
+                     (&sfx_hit_brr_end - &sfx_hit_brr),
+                     &sfx_hit_brr, &hit_sound);
 
     load_graphics();
     hide_sprites();
@@ -395,9 +439,11 @@ void main(void) {
     bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
     bgSetScroll(2, 0, 0);
     bgSetScroll(0, 0, 0);
+    load_title_background();
     setScreenOn();
 
     current_state = STATE_TITLE;
+    spcPlaySound(2);
     update_hud();
 
     while (1) {
@@ -413,7 +459,7 @@ void main(void) {
             if (down & KEY_START) {
                 current_state = STATE_PAUSED;
             } else {
-                update_player(pad);
+                update_player(pad, down);
                 update_enemies();
                 check_combat_collisions();
                 bgSetScroll(0, camera_x, 0);
@@ -430,6 +476,7 @@ void main(void) {
         }
 
         update_hud();
+        spcProcess();
         WaitForVBlank();
         oamUpdate();
     }

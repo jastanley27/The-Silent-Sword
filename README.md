@@ -18,10 +18,13 @@ Art is committed as indexed PNGs. To change colors, edit `tools_recolor.py` and 
 - **Start**: Pause / Confirm
 
 ## Building the ROM
-Requires `PVSnesLib` (`816-tcc`, `wlalink`, `gfx4snes`, `smconv`).
+Requires `PVSnesLib` (`816-tcc`, `wlalink`, `gfx4snes`, `snesbrr`), ImageMagick, and Python 3.
 ```bash
 export PVSNESLIB_HOME=/path/to/pvsneslib
 make assets
 make
 ```
 Output: `the_silent_sword.sfc` (playable in bsnes, Mesen, Snes9x).
+
+The title screen uses `title_bg.png`; the looping background theme is resampled
+to 6 kHz and encoded from `forgotten_pass_theme.wav` during `make assets`.

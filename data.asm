@@ -15,7 +15,7 @@ forgotten_pass_pal:
 .incbin "forgotten_pass.pal"
 forgotten_pass_pal_end:
 
-; ---- Title background (optional) ----
+; ---- Home screen background ----
 title_bg_pic:
 .incbin "title_bg.pic"
 title_bg_pic_end:
@@ -45,5 +45,22 @@ enemies_pic_end:
 enemies_pal:
 .incbin "enemies.pal"
 enemies_pal_end:
+
+; ---- Direct BRR sound effects ----
+sfx_sword_brr:
+.incbin "sfx_sword.brr"
+sfx_sword_brr_end:
+
+sfx_hit_brr:
+.incbin "sfx_hit.brr"
+sfx_hit_brr_end:
+
+.ends
+
+.section ".rodata2" superfree
+
+theme_brr:
+.incbin "forgotten_pass_theme.brr"
+theme_brr_end:
 
 .ends

@@ -47,13 +47,13 @@ def build(src, dst, sprite, img=None):
     out.save(dst, optimize=False)
     print(dst, out.size, 'colors used:', len(set(out.getdata())))
 
-build('art_src/player_original.png',  'player.png',  True)
-build('art_src/enemies_original.png', 'enemies.png', True)
-build('art_src/title_bg_original.png','title_bg.png', False)
+build('player_original.png',  'player.png',  True)
+build('enemies_original.png', 'enemies.png', True)
+build('title_bg_original.png','title_bg.png', False)
 
 # Level background: the original 128x32 file is only a 4-block tile atlas.
 # Compose a real 256x256 screen from it (wraps every 256px as the camera scrolls).
-atlas = Image.open('art_src/forgotten_pass_atlas_original.png').convert('RGB')
+atlas = Image.open('forgotten_pass_atlas_original.png').convert('RGB')
 blk = lambda i: atlas.crop((i*32, 0, i*32+32, 32))
 DARK, BRICK, ARCH = blk(0), blk(1), blk(2)
 lvl = Image.new('RGB', (256, 256))

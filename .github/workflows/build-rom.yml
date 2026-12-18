@@ -57,22 +57,7 @@ jobs:
 
       - name: Build ROM
         run: |
-          GFX=/opt/pvsneslib/devkitsnes/tools/gfx4snes
-
-          # gfx4snes needs indexed PNGs with <=16 colors
-          for img in title_bg.png forgotten_pass.png player.png enemies.png; do
-            [ -f "$img" ] || { echo "MISSING: $img"; ls -la; exit 1; }
-            convert "$img" -alpha off -colors 16 -type Palette PNG8:"$img"
-            identify -format "%f: %[type] %k colors\n" "$img"
-          done
-
-          for img in title_bg.png forgotten_pass.png; do
-            "$GFX" -s 8 -o 16 -u 16 -p -e 0 -m -i "$img"
-          done
-          for img in player.png enemies.png; do
-            "$GFX" -s 16 -o 16 -u 16 -p -e 0 -i "$img"
-          done
-
+          make assets
           make
 
       - name: Upload SNES ROM Artifact
