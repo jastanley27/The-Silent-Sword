@@ -1,79 +1,249 @@
-#ifndef GAME_H
-#define GAME_H
-
+/*
+ * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS
+ * Background + animated player/sword + enemy sprites + BG3 HUD
+ */
 #include <snes.h>
+#include "game.h"
 
-/* Game palette, SNES BGR555. RGB5 takes r,g,b as 0-31 (hex >> 3). */
-#define COL_RED     RGB5(27, 8, 4)    /* #dd4027 */
-#define COL_ORANGE  RGB5(30, 20, 10)  /* #f3a257 */
-#define COL_BLUE    RGB5(3, 8, 16)    /* #1c4286 */
+/* Graphics exported from data.asm */
+extern char forgotten_pass_pic, forgotten_pass_pic_end;
+extern char forgotten_pass_map, forgotten_pass_map_end;
+extern char forgotten_pass_pal, forgotten_pass_pal_end;
 
-/* Level / screen */
-#define SCREEN_WIDTH   256
-#define LEVEL_WIDTH    1024
-#define CAMERA_MAX     (LEVEL_WIDTH - SCREEN_WIDTH)
-#define GROUND_Y       160   /* sprite top; 32px tall sprite stands on y=192 */
+extern char player_pic, player_pic_end;
+extern char player_pal, player_pal_end;
 
-/* Gameplay tuning */
-#define ENEMY_COUNT    8
-#define PLAYER_SPEED   2
-#define JUMP_SPEED     (-7)
-#define ATTACK_FRAMES  14
-#define INVULN_FRAMES  45
-#define HIT_STUN       16
-#define PLAYER_DAMAGE  15
-#define CHASE_RANGE    140
+extern char enemies_pic, enemies_pic_end;
+extern char enemies_pal, enemies_pal_end;
 
-/* Player sprite frames (32x32 = 4 tiles per frame) */
-#define PLAYER_FRAME_IDLE   0
-#define PLAYER_FRAME_WALK1  1
-#define PLAYER_FRAME_WALK2  2
-#define PLAYER_FRAME_SLASH  3
+GameState current_state = STATE_TITLE;
+Player player;
+Enemy enemies[ENEMY_COUNT];
+s16 camera_x = 0;
+u8 bgm_volume = 100;
 
-typedef enum {
-    STATE_TITLE = 0,
-    STATE_PLAYING,
-    STATE_PAUSED,
-    STATE_GAMEOVER,
-    STATE_LEVEL_CLEAR
-} GameState;
+/* VRAM word addresses (Mode 1) */
+#define BG1_TILE_ADDR     0x0000
+#define SPRITE_TILE_ADDR  0x4000
+#define BG1_MAP_ADDR      0x6800
 
-typedef enum {
-    ENEMY_SOLDIER = 0,  /* Hollow Soldier */
-    ENEMY_WRAITH,       /* Ashen Wraith   */
-    ENEMY_HOUND,        /* Iron Hound     */
-    ENEMY_BOSS          /* Gatekeeper     */
-} EnemyType;
+/* Sprites are 32x32 frames in a 4-frame row: frame n starts at tile n*4. */
+#define FRAME_TILES  4
 
-typedef struct {
-    s16 x, y;
-    s16 vx, vy;
-    u8 hp;
-    u8 max_hp;
-    u8 facing;       /* 0 = right, 1 = left */
-    u8 on_ground;
-    u8 attacking;
-    u8 attack_timer;
-    u8 blocking;
-    u8 invuln_timer;
-    u8 anim_frame;
-    u8 anim_timer;
-} Player;
+/* Sprite palette slots: player = 0 (CGRAM 128), enemies = 1 (CGRAM 144) */
+#define PLAYER_PAL 0
+#define ENEMY_PAL  1
 
-typedef struct {
-    s16 x, y;
-    s16 vx;          /* chase speed in pixels/frame */
-    u8 type;         /* EnemyType */
-    u8 hp;
-    u8 active;
-    u8 hit_timer;
-    u8 facing;       /* 0 = right, 1 = left */
-} Enemy;
+/* OAM ids: player = 0, enemy i = 4 + i*4 */
+#define ENEMY_OAM(i) (4 + ((i) << 2))
 
-extern GameState current_state;
-extern Player player;
-extern Enemy enemies[ENEMY_COUNT];
-extern s16 camera_x;
-extern u8 bgm_volume;
+static u16 enemy_tile_base;
+static GameState last_hud_state = (GameState)0xFF;
+static u8 last_hud_hp = 0xFF;
+static u8 last_hud_boss_hp = 0xFF;
 
-#endif
+static void spawn_enemy(u8 i, s16 x, s16 y, u8 type, u8 hp, s16 speed) {
+    enemies[i].x = x;
+    enemies[i].y = y;
+    enemies[i].vx = speed;
+    enemies[i].type = type;
+    enemies[i].hp = hp;
+    enemies[i].active = 1;
+    enemies[i].hit_timer = 0;
+    enemies[i].facing = 1;
+}
+
+static void init_level_1(void) {
+    u8 i;
+
+    player.x = 32;
+    player.y = GROUND_Y;
+    player.vx = 0;
+    player.vy = 0;
+    player.hp = 100;
+    player.max_hp = 100;
+    player.facing = 0;
+    player.on_ground = 1;
+    player.attacking = 0;
+    player.attack_timer = 0;
+    player.blocking = 0;
+    player.invuln_timer = 0;
+    player.anim_frame = PLAYER_FRAME_IDLE;
+    player.anim_timer = 0;
+    camera_x = 0;
+
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        enemies[i].active = 0;
+    }
+
+    spawn_enemy(0, 180, GROUND_Y, ENEMY_SOLDIER, 30,  1);
+    spawn_enemy(1, 320, 130,      ENEMY_WRAITH,  25,  1);
+    spawn_enemy(2, 460, GROUND_Y, ENEMY_HOUND,   20,  2);
+    spawn_enemy(3, 640, GROUND_Y, ENEMY_SOLDIER, 30,  1);
+    spawn_enemy(4, 820, GROUND_Y, ENEMY_BOSS,   120,  1);
+
+    last_hud_state = (GameState)0xFF;
+}
+
+static void load_graphics(void) {
+    /* BG1 tiles + palette */
+    bgInitTileSet(0, &forgotten_pass_pic, &forgotten_pass_pal, 0,
+                  (&forgotten_pass_pic_end - &forgotten_pass_pic),
+                  (&forgotten_pass_pal_end - &forgotten_pass_pal),
+                  BG_16COLORS, BG1_TILE_ADDR);
+
+    bgInitMapSet(0, &forgotten_pass_map,
+                 (&forgotten_pass_map_end - &forgotten_pass_map),
+                 SC_32x32, BG1_MAP_ADDR);
+
+    /* Player tiles + palette -> sprite palette 0 */
+    oamInitGfxSet(&player_pic, (&player_pic_end - &player_pic),
+                  &player_pal, (&player_pal_end - &player_pal),
+                  PLAYER_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
+
+    /* Enemy tiles after player tiles, aligned to 16-tile row */
+    enemy_tile_base = ((((u16)(&player_pic_end - &player_pic)) >> 5) + 15) & 0xFFF0;
+    dmaCopyVram(&enemies_pic, SPRITE_TILE_ADDR + enemy_tile_base * 16,
+                (&enemies_pic_end - &enemies_pic));
+
+    /* Enemy palette -> sprite palette 1 (CGRAM 128 + 16) */
+    dmaCopyCGram(&enemies_pal, 128 + ENEMY_PAL * 16,
+                 (&enemies_pal_end - &enemies_pal));
+}
+
+static void update_player(u16 pad) {
+    player.vx = 0;
+    player.blocking = (pad & KEY_R) ? 1 : 0;
+
+    if (!player.blocking) {
+        if (pad & KEY_LEFT)  { player.vx = -PLAYER_SPEED; player.facing = 1; }
+        if (pad & KEY_RIGHT) { player.vx =  PLAYER_SPEED; player.facing = 0; }
+    }
+
+    if ((pad & KEY_B) && player.on_ground) {
+        player.vy = JUMP_SPEED;
+        player.on_ground = 0;
+    }
+
+    if ((pad & KEY_Y) && !player.attacking && !player.blocking) {
+        player.attacking = 1;
+        player.attack_timer = ATTACK_FRAMES;
+    }
+
+    if (player.attacking) {
+        player.attack_timer--;
+        if (player.attack_timer == 0) player.attacking = 0;
+    }
+
+    player.x += player.vx;
+    player.vy += 1;
+    player.y += player.vy;
+
+    if (player.y >= GROUND_Y) {
+        player.y = GROUND_Y;
+        player.vy = 0;
+        player.on_ground = 1;
+    }
+
+    if (player.x < 8)                 player.x = 8;
+    if (player.x > LEVEL_WIDTH - 64)  player.x = LEVEL_WIDTH - 64;
+
+    camera_x = player.x - 112;
+    if (camera_x < 0)          camera_x = 0;
+    if (camera_x > CAMERA_MAX) camera_x = CAMERA_MAX;
+
+    if (player.invuln_timer > 0) player.invuln_timer--;
+
+    /* Animation state */
+    if (player.attacking) {
+        player.anim_frame = PLAYER_FRAME_SLASH;
+        player.anim_timer = 0;
+    } else if (player.vx != 0 && player.on_ground) {
+        player.anim_timer++;
+        if (player.anim_timer >= 8) {
+            player.anim_timer = 0;
+            player.anim_frame = (player.anim_frame == PLAYER_FRAME_WALK1)
+                              ? PLAYER_FRAME_WALK2
+                              : PLAYER_FRAME_WALK1;
+        }
+    } else {
+        player.anim_frame = PLAYER_FRAME_IDLE;
+        player.anim_timer = 0;
+    }
+}
+
+static void update_enemies(void) {
+    u8 i;
+    s16 dist;
+
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        if (!enemies[i].active) continue;
+        if (enemies[i].hit_timer > 0) enemies[i].hit_timer--;
+
+        dist = player.x - enemies[i].x;
+        if (dist > 0 && dist < CHASE_RANGE) {
+            enemies[i].x += enemies[i].vx;
+            enemies[i].facing = 0;
+        } else if (dist < 0 && dist > -CHASE_RANGE) {
+            enemies[i].x -= enemies[i].vx;
+            enemies[i].facing = 1;
+        }
+    }
+}
+
+static void check_combat_collisions(void) {
+    u8 i;
+    s16 hx;
+    u8 dmg;
+
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        if (!enemies[i].active) continue;
+
+        /* Player sword hits enemy */
+        if (player.attacking && enemies[i].hit_timer == 0) {
+            hx = player.facing ? (player.x - 28) : (player.x + 12);
+
+            if (enemies[i].x >= hx && enemies[i].x <= hx + 28 &&
+                enemies[i].y >= player.y - 24 && enemies[i].y <= player.y + 16) {
+
+                if (enemies[i].hp > PLAYER_DAMAGE) enemies[i].hp -= PLAYER_DAMAGE;
+                else enemies[i].hp = 0;
+
+                enemies[i].hit_timer = HIT_STUN;
+                enemies[i].x += player.facing ? -10 : 10;
+
+                if (enemies[i].hp == 0) {
+                    enemies[i].active = 0;
+                    if (enemies[i].type == ENEMY_BOSS) {
+                        current_state = STATE_LEVEL_CLEAR;
+                        return;
+                    }
+                }
+            }
+        }
+
+        /* Enemy touches player */
+        if (enemies[i].active && player.invuln_timer == 0 && !player.blocking &&
+            player.x >= enemies[i].x - 14 && player.x <= enemies[i].x + 14 &&
+            player.y >= enemies[i].y - 20 && player.y <= enemies[i].y + 20) {
+
+            dmg = (enemies[i].type == ENEMY_BOSS) ? 20 : 10;
+            if (player.hp > dmg) player.hp -= dmg;
+            else player.hp = 0;
+
+            player.invuln_timer = INVULN_FRAMES;
+            if (player.hp == 0) {
+                current_state = STATE_GAMEOVER;
+                return;
+            }
+        }
+    }
+}
+
+static void draw_sprites(void) {
+    u8 i;
+    u8 id;
+    s16 sx;
+    u8 hide_player;
+
+    /* Blink during invulnerability frames
