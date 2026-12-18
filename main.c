@@ -84,7 +84,7 @@ s16 camera_x = 0;
 static const u8 E_HP[4]   = { 30, 25, 20, 120 };
 static const u8 E_SPD[4]  = {  1,  2,  2,   2 };
 static const u8 E_DMG[4]  = { 12, 10, 10,  16 };
-static const u8 E_L[4]    = {  8,  6,  2,   4 };  /* hurtbox offsets in sprite */
+static const u8 E_L[4]    = {  8,  6,  2,   4 };
 static const u8 E_R[4]    = { 24, 26, 30,  28 };
 static const u8 E_T[4]    = {  4,  4, 14,   2 };
 static const u8 E_B[4]    = { 31, 28, 31,  31 };
@@ -92,8 +92,8 @@ static const s8 BOB[8]    = { 0, 1, 2, 3, 3, 2, 1, 0 };
 
 /* Level layouts: x position and type of each of the 8 enemies (last = boss) */
 static const s16 LV_X[2 * ENEMY_COUNT] = {
-    210, 340, 450, 560, 660, 740, 800, 920,      /* stage 1 */
-    200, 310, 410, 500, 590, 690, 790, 930       /* stage 2 */
+    210, 340, 450, 560, 660, 740, 800, 920,
+    200, 310, 410, 500, 590, 690, 790, 930
 };
 static const u8 LV_T[2 * ENEMY_COUNT] = {
     ENEMY_SOLDIER, ENEMY_HOUND, ENEMY_SOLDIER, ENEMY_WRAITH,
@@ -140,23 +140,16 @@ static void add_ember(u8 v) {
     else player.ember += v;
 }
 
-/* Force crisp, high-contrast BG3 text colors in CGRAM palette 0 (2bpp) */
+/* Keep CGRAM 0 untouched so BG1/BG2 don't get horizontal stripe artifacts. */
 static void setup_hud_palette(void) {
-    setPaletteColor(0, SNES_RGB(0, 0, 0));       /* transparent / backdrop */
-    setPaletteColor(1, SNES_RGB(31, 31, 31));    /* crisp white glyph fill */
-    setPaletteColor(2, SNES_RGB(28, 22, 10));    /* warm gold accent */
-    setPaletteColor(3, SNES_RGB(4, 4, 6));       /* dark drop-shadow edge */
+    setPaletteColor(1, SNES_RGB(31, 31, 31));
+    setPaletteColor(2, SNES_RGB(28, 22, 10));
+    setPaletteColor(3, SNES_RGB(4, 4, 6));
 }
 
-static void update_backdrop_flash(void) {
-    if (hurt_flash > 0) {
-        /* Crimson border/backdrop pulse when taking damage */
-        setPaletteColor(0, SNES_RGB(24, 2, 2));
-    } else if (parry_flash > 0) {
-        setPaletteColor(0, SNES_RGB(18, 16, 4));
-    } else {
-        setPaletteColor(0, SNES_RGB(0, 0, 0));
-    }
+static void play_sfx(u8 id, u8 vol) {
+    spcPlaySoundV(id, vol);
+    spcProcess();
 }
 
 /* ------------------------------------------------------------------ */
@@ -221,20 +214,16 @@ static void load_title_background(void) {
 static void load_graphics(void) {
     u8 c;
 
-    /* Player tiles + master palette -> sprite palette 0 */
     oamInitGfxSet(&player_pic, (&player_pic_end - &player_pic),
                   &master_pal, (&master_pal_end - &master_pal),
                   MAIN_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
 
-    /* White flash palette -> sprite palette 1 (CGRAM 128 + 16) */
     dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
 
-    /* Upgraded blade palette -> sprite palette 2 (bright ember/gold tint) */
     dmaCopyCGram(&flash_pal, 128 + BLADE_PAL * 16, 16);
     setPaletteColor(128 + BLADE_PAL * 16 + 1, SNES_RGB(31, 26, 10));
     setPaletteColor(128 + BLADE_PAL * 16 + 2, SNES_RGB(31, 16, 4));
 
-    /* Crimson hurt palette -> sprite palette 3 */
     for (c = 0; c < 16; c++) {
         setPaletteColor(128 + HURT_PAL * 16 + c,
                         (c == 0) ? SNES_RGB(0, 0, 0) : SNES_RGB(31, 4, 4));
@@ -250,7 +239,6 @@ static void spawn_enemy(u8 i, s16 x, u8 type) {
     if (type == ENEMY_BOSS) {
         enemies[i].hp = (current_level == 1) ? 120 : 180;
     } else {
-        /* Level 1: crisp 2-hit kills. Level 2+: 3 hits. */
         hit_budget = (current_level == 1) ? 2 : 3;
         enemies[i].hp = (u8)(PLAYER_DAMAGE * hit_budget);
     }
@@ -280,7 +268,7 @@ static void init_level(u8 level) {
     setScreenOff();
     load_level_background(level);
     setScreenOn();
-    setBrightness(0);          /* caller fades in */
+    setBrightness(0);
     player.x = 32;
     player.y = GROUND_Y;
     player.vx = 0;
@@ -330,11 +318,6 @@ static void init_level(u8 level) {
 /* ------------------------------------------------------------------ */
 /* Combat helpers                                                      */
 /* ------------------------------------------------------------------ */
-static void play_damage_audio(u8 vol) {
-    spcPlaySoundV(SND_HIT, vol);
-    spcProcess();
-}
-
 static u8 hurt_player(u8 dmg, s16 src_x) {
     s8 dir;
 
@@ -350,15 +333,15 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
             shake = 3;
             msg_id = 2;
             msg_timer = 40;
-            spcPlaySoundV(SND_SWORD, 15);
+            play_sfx(SND_SWORD, 15);
             return 2;
         }
         dmg = (dmg + 3) >> 2;
         player.knock = dir * 3;
         player.invuln_timer = 12;
-        hurt_flash = 4;
+        hurt_flash = 6;
         last_dmg_taken = dmg;
-        play_damage_audio(8);
+        play_sfx(SND_HIT, 12);
         if (player.hp > dmg) player.hp -= dmg; else player.hp = 1;
         return 1;
     }
@@ -366,18 +349,18 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
     if (player.hp > dmg) player.hp -= dmg; else player.hp = 0;
     player.invuln_timer = INVULN_FRAMES;
     player.hurt_timer = HURT_FRAMES;
-    hurt_flash = 12;
+    hurt_flash = 16;
     last_dmg_taken = dmg;
     msg_id = 4;
-    msg_timer = 35;
+    msg_timer = 45;
     player.knock = dir * 4;
     player.attacking = 0;
     player.plunge = 0;
     player.vy = -4;
     player.on_ground = 0;
-    shake = 7;
-    hitstop = 3;
-    play_damage_audio(15);
+    shake = 8;
+    hitstop = 4;
+    play_sfx(SND_HIT, 15);
     if (player.hp == 0) {
         current_state = STATE_GAMEOVER;
     }
@@ -407,7 +390,7 @@ static void damage_enemy(u8 i, u8 dmg, s8 dir) {
     hitstop = 4;
     shake = 3;
     add_ember(10);
-    spcPlaySoundV(SND_HIT, 12);
+    play_sfx(SND_HIT, 12);
 
     if (enemies[i].hp == 0) {
         kill_enemy(i);
@@ -545,7 +528,7 @@ static void update_player(u16 pad, u16 down) {
 
         if ((down & KEY_Y) && !player.attacking) {
             player.swing_hits = 0;
-            spcPlaySoundV(SND_SWORD, 12);
+            play_sfx(SND_SWORD, 12);
             if (player.on_ground) {
                 player.attacking = 1;
                 player.attack_timer = ATTACK_FRAMES;
@@ -562,7 +545,7 @@ static void update_player(u16 pad, u16 down) {
             wave_x = player.facing ? (player.x - 12) : (player.x + 12);
             wave_y = player.y;
             player.cast_timer = 8;
-            spcPlaySoundV(SND_SWORD, 15);
+            play_sfx(SND_SWORD, 15);
         }
     }
 
@@ -602,7 +585,7 @@ static void update_player(u16 pad, u16 down) {
         if (player.plunge) {
             player.plunge = 0;
             shake = 5;
-            spcPlaySoundV(SND_HIT, 10);
+            play_sfx(SND_HIT, 10);
         }
     }
 
@@ -797,7 +780,6 @@ static void draw_sprites(void) {
 
     blade_pal = weapon_tier ? BLADE_PAL : MAIN_PAL;
 
-    /* Keep player visible during initial hurt_flash so crimson pulse reads */
     hide_player = (player.invuln_timer > 0 && hurt_flash == 0 && parry_flash == 0 &&
                    player.blocking == 0 && player.dash_timer == 0 &&
                    (player.invuln_timer & 2) != 0) ? 1 : 0;
@@ -814,7 +796,6 @@ static void draw_sprites(void) {
         oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
     }
 
-    /* Slash arc overlay (upgraded blade uses BLADE_PAL and wider reach) */
     if (player.attacking && player.attack_timer <= ATTACK_ACTIVE_HI &&
         player.attack_timer >= ATTACK_ACTIVE_LO) {
         fx = player.facing ? (sx - (weapon_tier ? 16 : 12)) : (sx + (weapon_tier ? 16 : 12));
@@ -825,7 +806,6 @@ static void draw_sprites(void) {
         oamSetEx(SLASH_OAM, OBJ_LARGE, OBJ_HIDE);
     }
 
-    /* Sword wave projectile */
     if (wave_active) {
         fx = wave_x - camera_x;
         if (fx < -32 || fx > SCREEN_WIDTH) {
@@ -1064,7 +1044,7 @@ void main(void) {
 
     spcBoot();
     spcSetBank(&SOUNDBANK__);
-    spcAllocateSoundRegion(12);   /* keep enough SPC RAM for module 0 */
+    spcAllocateSoundRegion(12);
 
     consoleInit();
     consoleSetTextMapPtr(HUD_MAP_ADDR);
@@ -1089,7 +1069,6 @@ void main(void) {
     hide_sprites();
 
     setMode(BG_MODE1, BG3_MODE1_PRIORITY_HIGH);
-    bgSetGfxPtr(2, HUD_TILE_ADDR);
     bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
     bgSetScroll(2, 0, 0);
     bgSetScroll(0, 0, 0);
@@ -1114,7 +1093,6 @@ void main(void) {
         if (msg_timer > 0) msg_timer--;
         if (parry_flash > 0) parry_flash--;
         if (hurt_flash > 0) hurt_flash--;
-        update_backdrop_flash();
 
         if (current_state == STATE_TITLE) {
             update_title_blink();
