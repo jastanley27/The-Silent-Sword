@@ -59,6 +59,8 @@ s16 camera_x = 0;
 
 #define MAIN_PAL   0     /* sprite palette 0 = master trio palette */
 #define FLASH_PAL  1     /* sprite palette 1 = white hit flash     */
+#define BLADE_PAL  2     /* sprite palette 2 = upgraded blade FX   */
+#define HURT_PAL   3     /* sprite palette 3 = crimson hurt flash  */
 
 /* OAM ids: player = 0, slash fx = 4, enemy i = 8 + i*4 */
 #define SLASH_OAM       4
@@ -76,7 +78,7 @@ s16 camera_x = 0;
 
 #define OVERLAP(a0, a1, b0, b1) ((a0) < (b1) && (b0) < (a1))
 
-/* Per-type data: Soldier, Wraith, Hound, Boss */
+/* Per-type base HP: Soldier, Wraith, Hound, Boss */
 static const u8 E_HP[4]   = { 30, 25, 20, 120 };
 static const u8 E_SPD[4]  = {  1,  2,  2,   2 };
 static const u8 E_DMG[4]  = { 12, 10, 10,  16 };
@@ -103,8 +105,10 @@ static u8 hitstop;
 static u8 shake;
 static u8 kills;
 static u8 parry_flash;
+static u8 hurt_flash;
+static u8 last_dmg_taken;
 static u8 boss_announced;
-static u8 msg_id;        /* 0 none, 1 banner, 2 parry, 3 boss */
+static u8 msg_id;        /* 0 none, 1 banner, 2 parry, 3 boss, 4 hurt */
 static u8 msg_timer;
 static u8 title_blink;
 static u8 wave_active;
@@ -112,6 +116,7 @@ static s16 wave_x, wave_y;
 static s8 wave_dir;
 static u8 wave_dist;
 static u8 current_level;   /* 1 or 2 */
+static u8 weapon_tier;     /* 0 = iron, 1 = ash-forged (upgraded) */
 static brrsamples sword_sound;
 static brrsamples hit_sound;
 
@@ -131,6 +136,25 @@ static s16 iabs16(s16 v) {
 static void add_ember(u8 v) {
     if (player.ember + v > 100) player.ember = 100;
     else player.ember += v;
+}
+
+/* Force crisp, high-contrast BG3 text colors in CGRAM palette 0 (2bpp) */
+static void setup_hud_palette(void) {
+    setPaletteColor(0, RGB(0, 0, 0));       /* transparent / backdrop */
+    setPaletteColor(1, RGB(31, 31, 31));    /* crisp white glyph fill */
+    setPaletteColor(2, RGB(28, 22, 10));    /* warm gold accent */
+    setPaletteColor(3, RGB(4, 4, 6));       /* dark drop-shadow edge */
+}
+
+static void update_backdrop_flash(void) {
+    if (hurt_flash > 0) {
+        /* Crimson border/backdrop pulse when taking damage */
+        setPaletteColor(0, RGB(24, 2, 2));
+    } else if (parry_flash > 0) {
+        setPaletteColor(0, RGB(18, 16, 4));
+    } else {
+        setPaletteColor(0, RGB(0, 0, 0));
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -172,8 +196,10 @@ static void load_level_background(u8 level) {
         dmaCopyVram(&enemies2_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16,
                     ENEMY_SHEET_BYTES);
     }
+    setup_hud_palette();
     bgSetEnable(0);
     bgSetEnable(1);
+    bgSetEnable(2);
 }
 
 static void load_title_background(void) {
@@ -184,34 +210,54 @@ static void load_title_background(void) {
     bgInitMapSet(0, &title_bg_map,
                  (&title_bg_map_end - &title_bg_map),
                  SC_32x32, BG1_MAP_ADDR);
+    setup_hud_palette();
     bgSetEnable(0);
     bgSetDisable(1);
+    bgSetEnable(2);
 }
 
 static void load_graphics(void) {
+    u8 c;
+
     /* Player tiles + master palette -> sprite palette 0 */
     oamInitGfxSet(&player_pic, (&player_pic_end - &player_pic),
                   &master_pal, (&master_pal_end - &master_pal),
                   MAIN_PAL, SPRITE_TILE_ADDR, OBJ_SIZE16_L32);
 
-    /* Enemy tiles (per level) go right after the player's 128 tiles:
-       see load_level_background(). */
-
     /* White flash palette -> sprite palette 1 (CGRAM 128 + 16) */
     dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
+
+    /* Upgraded blade palette -> sprite palette 2 (bright ember/gold tint) */
+    dmaCopyCGram(&flash_pal, 128 + BLADE_PAL * 16, 16);
+    setPaletteColor(128 + BLADE_PAL * 16 + 1, RGB(31, 26, 10));
+    setPaletteColor(128 + BLADE_PAL * 16 + 2, RGB(31, 16, 4));
+
+    /* Crimson hurt palette -> sprite palette 3 */
+    for (c = 0; c < 16; c++) {
+        setPaletteColor(128 + HURT_PAL * 16 + c, (c == 0) ? RGB(0, 0, 0) : RGB(31, 4, 4));
+    }
 }
 
 /* ------------------------------------------------------------------ */
 /* Level setup                                                         */
 /* ------------------------------------------------------------------ */
-static void spawn_enemy(u8 i, s16 x, u8 type) {   /* uses current_level */
+static void spawn_enemy(u8 i, s16 x, u8 type) {
+    u8 hit_budget;
+
+    if (type == ENEMY_BOSS) {
+        enemies[i].hp = (current_level == 1) ? 120 : 180;
+    } else {
+        /* Level 1: crisp 2-hit kills. Level 2+: 3 hits. */
+        hit_budget = (current_level == 1) ? 2 : 3;
+        enemies[i].hp = (u8)(PLAYER_DAMAGE * hit_budget);
+    }
+
     enemies[i].type = type;
     enemies[i].x = x;
     enemies[i].y = (type == ENEMY_WRAITH) ? 110 : GROUND_Y;
     enemies[i].base_y = enemies[i].y;
-    enemies[i].vx = E_SPD[type];
+    enemies[i].vx = E_SPD[type] + ((current_level > 1) ? 1 : 0);
     enemies[i].dash = 0;
-    enemies[i].hp = E_HP[type] + ((current_level > 1) ? (E_HP[type] >> 2) : 0);
     enemies[i].max_hp = enemies[i].hp;
     enemies[i].active = 1;
     enemies[i].state = ES_IDLE;
@@ -226,6 +272,8 @@ static void init_level(u8 level) {
     u8 i;
 
     current_level = level;
+    if (level >= 2) weapon_tier = 1;
+
     setScreenOff();
     load_level_background(level);
     setScreenOn();
@@ -268,6 +316,8 @@ static void init_level(u8 level) {
     hitstop = 0;
     shake = 0;
     parry_flash = 0;
+    hurt_flash = 0;
+    last_dmg_taken = 0;
     boss_announced = 0;
     msg_id = 1;
     msg_timer = 110;
@@ -277,7 +327,12 @@ static void init_level(u8 level) {
 /* ------------------------------------------------------------------ */
 /* Combat helpers                                                      */
 /* ------------------------------------------------------------------ */
-/* returns 0 = hurt, 1 = blocked, 2 = parried, 3 = ignored (i-frames) */
+static void play_damage_audio(u8 vol) {
+    spcPlaySoundV(SND_HIT, vol);
+    spcSetSoundFreq(SND_HIT, 0x0240);
+    spcProcess();
+}
+
 static u8 hurt_player(u8 dmg, s16 src_x) {
     s8 dir;
 
@@ -299,7 +354,9 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
         dmg = (dmg + 3) >> 2;
         player.knock = dir * 3;
         player.invuln_timer = 12;
-        spcPlaySoundV(SND_HIT, 6);
+        hurt_flash = 4;
+        last_dmg_taken = dmg;
+        play_damage_audio(8);
         if (player.hp > dmg) player.hp -= dmg; else player.hp = 1;
         return 1;
     }
@@ -307,13 +364,18 @@ static u8 hurt_player(u8 dmg, s16 src_x) {
     if (player.hp > dmg) player.hp -= dmg; else player.hp = 0;
     player.invuln_timer = INVULN_FRAMES;
     player.hurt_timer = HURT_FRAMES;
+    hurt_flash = 12;
+    last_dmg_taken = dmg;
+    msg_id = 4;
+    msg_timer = 35;
     player.knock = dir * 4;
     player.attacking = 0;
     player.plunge = 0;
     player.vy = -4;
     player.on_ground = 0;
-    shake = 5;
-    spcPlaySoundV(SND_HIT, 15);
+    shake = 7;
+    hitstop = 3;
+    play_damage_audio(15);
     if (player.hp == 0) {
         current_state = STATE_GAMEOVER;
     }
@@ -327,6 +389,7 @@ static void kill_enemy(u8 i) {
     if (player.hp + KILL_HEAL < player.max_hp) player.hp += KILL_HEAL;
     else player.hp = player.max_hp;
     if (enemies[i].type == ENEMY_BOSS) {
+        weapon_tier = 1;
         current_state = STATE_LEVEL_CLEAR;
     }
 }
@@ -342,7 +405,7 @@ static void damage_enemy(u8 i, u8 dmg, s8 dir) {
     hitstop = 4;
     shake = 3;
     add_ember(10);
-    spcPlaySoundV(SND_HIT, 15);
+    spcPlaySoundV(SND_HIT, 12);
 
     if (enemies[i].hp == 0) {
         kill_enemy(i);
@@ -352,7 +415,6 @@ static void damage_enemy(u8 i, u8 dmg, s8 dir) {
     enemies[i].knock = (t == ENEMY_BOSS) ? 2 : 5;
     if (dir < 0) enemies[i].knock = -enemies[i].knock;
 
-    /* The Gatekeeper / Hollow King has super-armor while winding up or attacking */
     if (t != ENEMY_BOSS ||
         (enemies[i].state != ES_WINDUP && enemies[i].state != ES_ATTACK)) {
         enemies[i].state = ES_STUN;
@@ -369,18 +431,18 @@ static void check_player_attack(void) {
     s16 ax0, ax1, ay0, ay1;
     s16 ex0, ex1, ey0, ey1;
 
-    if (player.plunge) {                         /* dive strike */
-        dmg = PLUNGE_DAMAGE;
-        if (player.facing) { ax0 = player.x - 8;  ax1 = player.x + 20; }
-        else               { ax0 = player.x + 12; ax1 = player.x + 40; }
+    if (player.plunge) {
+        dmg = PLUNGE_DAMAGE + (weapon_tier ? 4 : 0);
+        if (player.facing) { ax0 = player.x - 10; ax1 = player.x + 22; }
+        else               { ax0 = player.x + 10; ax1 = player.x + 42; }
         ay0 = player.y + 10;
         ay1 = player.y + 40;
     } else {
         if (!player.attacking) return;
         if (player.attack_timer > ATTACK_ACTIVE_HI || player.attack_timer < ATTACK_ACTIVE_LO) return;
-        dmg = PLAYER_DAMAGE;
-        if (player.facing) { ax0 = player.x - 8;  ax1 = player.x + 14; }
-        else               { ax0 = player.x + 18; ax1 = player.x + 40; }
+        dmg = PLAYER_DAMAGE + (weapon_tier ? 3 : 0);
+        if (player.facing) { ax0 = player.x - (weapon_tier ? 14 : 8); ax1 = player.x + 14; }
+        else               { ax0 = player.x + 18; ax1 = player.x + (weapon_tier ? 46 : 40); }
         ay0 = player.y + 4;
         ay1 = player.y + 27;
     }
@@ -401,7 +463,7 @@ static void check_player_attack(void) {
         damage_enemy(i, dmg, player.facing ? -1 : 1);
         if (current_state == STATE_LEVEL_CLEAR) return;
 
-        if (player.plunge) {                     /* pogo bounce off the target */
+        if (player.plunge) {
             player.plunge = 0;
             player.vy = -6;
             player.on_ground = 0;
@@ -418,15 +480,15 @@ static void update_wave(void) {
 
     if (!wave_active) return;
 
-    wave_x += wave_dir * WAVE_SPEED;
+    wave_x += wave_dir * (WAVE_SPEED + (weapon_tier ? 1 : 0));
     wave_dist += WAVE_SPEED;
-    if (wave_dist >= WAVE_RANGE || wave_x < 0 || wave_x > LEVEL_WIDTH) {
+    if (wave_dist >= WAVE_RANGE + (weapon_tier ? 24 : 0) || wave_x < 0 || wave_x > LEVEL_WIDTH) {
         wave_active = 0;
         return;
     }
 
-    if (wave_dir > 0) { wx0 = wave_x + 14; wx1 = wave_x + 32; }
-    else              { wx0 = wave_x;      wx1 = wave_x + 18; }
+    if (wave_dir > 0) { wx0 = wave_x + 12; wx1 = wave_x + 34; }
+    else              { wx0 = wave_x - 2;  wx1 = wave_x + 18; }
     wy0 = wave_y + 2;
     wy1 = wave_y + 30;
 
@@ -439,7 +501,7 @@ static void update_wave(void) {
         ey1 = enemies[i].y + E_B[t];
         if (OVERLAP(wx0, wx1, ex0, ex1) && OVERLAP(wy0, wy1, ey0, ey1)) {
             wave_active = 0;
-            damage_enemy(i, WAVE_DAMAGE, wave_dir);
+            damage_enemy(i, WAVE_DAMAGE + (weapon_tier ? 4 : 0), wave_dir);
             return;
         }
     }
@@ -482,16 +544,16 @@ static void update_player(u16 pad, u16 down) {
         if ((down & KEY_Y) && !player.attacking) {
             player.swing_hits = 0;
             spcPlaySoundV(SND_SWORD, 12);
-            if (player.on_ground) {              /* ground slash */
+            if (player.on_ground) {
                 player.attacking = 1;
                 player.attack_timer = ATTACK_FRAMES;
-            } else {                             /* jumping attack: dive strike */
+            } else {
                 player.plunge = 1;
             }
         }
 
         if ((down & KEY_X) && player.ember >= WAVE_COST && !wave_active && !player.attacking) {
-            player.ember -= WAVE_COST;           /* ranged attack: sword wave */
+            player.ember -= WAVE_COST;
             wave_active = 1;
             wave_dist = 0;
             wave_dir = player.facing ? -1 : 1;
@@ -507,12 +569,11 @@ static void update_player(u16 pad, u16 down) {
         player.vx = player.facing ? -DASH_SPEED : DASH_SPEED;
     }
 
-    if (player.plunge) {                         /* dive: fast, angled, committed */
+    if (player.plunge) {
         player.vx = player.facing ? -3 : 3;
         player.vy = 6;
     }
 
-    /* Variable jump height: releasing B early cuts the rise */
     if (!(pad & KEY_B) && player.vy < JUMP_CUT) player.vy = JUMP_CUT;
 
     if (player.attacking) {
@@ -536,7 +597,7 @@ static void update_player(u16 pad, u16 down) {
         player.y = GROUND_Y;
         player.vy = 0;
         player.on_ground = 1;
-        if (player.plunge) {                     /* dive landing: ground thud */
+        if (player.plunge) {
             player.plunge = 0;
             shake = 5;
             spcPlaySoundV(SND_HIT, 10);
@@ -552,7 +613,6 @@ static void update_player(u16 pad, u16 down) {
 
     if (player.invuln_timer > 0) player.invuln_timer--;
 
-    /* Animation state */
     if (player.dash_timer > 0 || player.plunge || player.cast_timer > 0) {
         player.anim_frame = PLAYER_FRAME_STRIKE;
     } else if (player.attacking) {
@@ -593,15 +653,15 @@ static void enemy_attack_hit(u8 i) {
     e = &enemies[i];
     if (e->dealt) return;
 
-    if (e->type == ENEMY_SOLDIER) {                 /* spear reach */
+    if (e->type == ENEMY_SOLDIER) {
         if (e->facing) { ax0 = e->x - 12; ax1 = e->x + 12; }
         else           { ax0 = e->x + 20; ax1 = e->x + 44; }
         ay0 = e->y + 10;
         ay1 = e->y + 24;
-    } else if (e->type == ENEMY_BOSS && e->dash == 0) { /* ground slam */
+    } else if (e->type == ENEMY_BOSS && e->dash == 0) {
         ax0 = e->x - 14; ax1 = e->x + 46;
         ay0 = e->y + 14; ay1 = e->y + 34;
-    } else {                                           /* body charge */
+    } else {
         ax0 = e->x + 2;  ax1 = e->x + 30;
         ay0 = e->y + E_T[e->type];
         ay1 = e->y + 31;
@@ -613,12 +673,12 @@ static void enemy_attack_hit(u8 i) {
 
     dmg = E_DMG[e->type];
     if (e->type == ENEMY_BOSS && e->dash == 0) dmg = 22;
-    if (current_level > 1) dmg += 2;
+    if (current_level > 1) dmg += 4;
 
     r = hurt_player(dmg, e->x + 16);
     if (r == 3) return;
     e->dealt = 1;
-    if (r == 2) {                                   /* parried! */
+    if (r == 2) {
         e->state = ES_STUN;
         e->timer = (e->type == ENEMY_BOSS) ? 30 : PARRY_STUN;
         e->hit_timer = 6;
@@ -649,7 +709,6 @@ static void update_enemy(u8 i) {
         }
     }
 
-    /* Wraith hover / return to height outside of its swoop */
     if (e->type == ENEMY_WRAITH && e->state != ES_ATTACK) {
         ty = e->base_y + BOB[(frame_ctr >> 3) & 7];
         if (e->y < ty) e->y++;
@@ -677,7 +736,6 @@ static void update_enemy(u8 i) {
             e->state = ES_WINDUP; e->timer = rage ? 18 : 26;
         }
     } else if (e->state == ES_WINDUP) {
-        /* telegraph: sprite blinks white (see draw_sprites) */
         e->timer--;
         if (e->timer == 0) {
             e->state = ES_ATTACK;
@@ -713,7 +771,7 @@ static void update_enemy(u8 i) {
     } else if (e->state == ES_RECOVER) {
         e->timer--;
         if (e->timer == 0) e->state = ES_CHASE;
-    } else { /* ES_STUN */
+    } else {
         e->timer--;
         if (e->timer == 0) e->state = ES_CHASE;
     }
@@ -730,51 +788,55 @@ static void draw_sprites(void) {
     u8 id;
     u8 row;
     u8 pal;
+    u8 blade_pal;
     s16 sx;
     s16 fx;
     u8 hide_player;
 
-    /* Blink during invulnerability frames (not while a parry flash plays) */
-    hide_player = (player.invuln_timer > 0 && parry_flash == 0 && player.blocking == 0 &&
-                   player.dash_timer == 0 &&
+    blade_pal = weapon_tier ? BLADE_PAL : MAIN_PAL;
+
+    /* Keep player visible during initial hurt_flash so crimson pulse reads */
+    hide_player = (player.invuln_timer > 0 && hurt_flash == 0 && parry_flash == 0 &&
+                   player.blocking == 0 && player.dash_timer == 0 &&
                    (player.invuln_timer & 2) != 0) ? 1 : 0;
 
     sx = player.x - camera_x;
     if (hide_player) {
         oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
     } else {
-        pal = (parry_flash > 0) ? FLASH_PAL : MAIN_PAL;
+        if (hurt_flash > 0)       pal = HURT_PAL;
+        else if (parry_flash > 0) pal = FLASH_PAL;
+        else                      pal = MAIN_PAL;
         oamSet(0, sx, player.y, 3, player.facing, 0,
                FRAME_TILE(player.anim_frame), pal);
         oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
     }
 
-    /* Slash arc overlay during the active frames of the swing */
+    /* Slash arc overlay (upgraded blade uses BLADE_PAL and wider reach) */
     if (player.attacking && player.attack_timer <= ATTACK_ACTIVE_HI &&
         player.attack_timer >= ATTACK_ACTIVE_LO) {
-        fx = player.facing ? (sx - 12) : (sx + 12);
+        fx = player.facing ? (sx - (weapon_tier ? 16 : 12)) : (sx + (weapon_tier ? 16 : 12));
         oamSet(SLASH_OAM, fx, player.y, 3, player.facing, 0,
-               FRAME_TILE(PLAYER_FRAME_FX), MAIN_PAL);
+               FRAME_TILE(PLAYER_FRAME_FX), blade_pal);
         oamSetEx(SLASH_OAM, OBJ_LARGE, OBJ_SHOW);
     } else {
         oamSetEx(SLASH_OAM, OBJ_LARGE, OBJ_HIDE);
     }
 
-    /* Sword wave projectile (reuses the slash-arc art) */
+    /* Sword wave projectile */
     if (wave_active) {
         fx = wave_x - camera_x;
         if (fx < -32 || fx > SCREEN_WIDTH) {
             oamSetEx(WAVE_OAM, OBJ_LARGE, OBJ_HIDE);
         } else {
             oamSet(WAVE_OAM, fx, wave_y, 3, (wave_dir < 0) ? 1 : 0, 0,
-                   FRAME_TILE(PLAYER_FRAME_FX), MAIN_PAL);
+                   FRAME_TILE(PLAYER_FRAME_FX), blade_pal);
             oamSetEx(WAVE_OAM, OBJ_LARGE, OBJ_SHOW);
         }
     } else {
         oamSetEx(WAVE_OAM, OBJ_LARGE, OBJ_HIDE);
     }
 
-    /* Enemies: art faces right, hardware flip toward the player */
     for (i = 0; i < ENEMY_COUNT; i++) {
         id = ENEMY_OAM(i);
         sx = enemies[i].x - camera_x;
@@ -825,7 +887,7 @@ static void draw_bar(u16 x, u16 y, u8 val, u8 maxv, u8 cells) {
     u8 filled;
 
     filled = (u8)((((u16)val * cells) + maxv - 1) / maxv);
-    for (k = 0; k < cells; k++) buf[k] = (k < filled) ? '#' : '-';
+    for (k = 0; k < cells; k++) buf[k] = (k < filled) ? '=' : '.';
     buf[cells] = '\0';
     consoleDrawText(x, y, buf);
 }
@@ -863,18 +925,20 @@ static void update_hud(void) {
     if (current_state == STATE_TITLE) {
         consoleDrawText(8, 3, "THE SILENT SWORD");
         consoleDrawText(4, 5, "- DARK FANTASY ACTION -");
-        consoleDrawText(1, 26, "B JUMP Y SWORD R GUARD A DASH");
-        consoleDrawText(5, 24, "X WAVE   AIR + Y = DIVE");
-        title_blink = 0xFF;                   /* force blink redraw */
+        consoleDrawText(1, 26, "B:JMP Y:CUT R:GRD A:DSH X:WAVE");
+        consoleDrawText(8, 24, "AIR + Y = DIVE STRIKE");
+        title_blink = 0xFF;
     } else if (current_state == STATE_PLAYING || current_state == STATE_PAUSED) {
         consoleDrawText(1, 1, "HP");
         draw_bar(4, 1, player.hp, player.max_hp, 10);
-        if (player.blocking) consoleDrawText(15, 1, "GUARD");
+        if (hurt_flash > 0)        consoleDrawText(15, 1, "HURT!");
+        else if (player.blocking) consoleDrawText(15, 1, "GUARD");
         consoleDrawText(21, 1, "KILLS");
         draw_num3(27, 1, kills);
-        consoleDrawText(1, 2, "EMBER");
-        draw_bar(7, 2, player.ember, 100, 10);
-        if (player.ember >= WAVE_COST) consoleDrawText(18, 2, "X READY");
+        consoleDrawText(1, 2, "EMBR");
+        draw_bar(6, 2, player.ember, 100, 10);
+        if (weapon_tier) consoleDrawText(18, 2, "BLADE+2");
+        else if (player.ember >= WAVE_COST) consoleDrawText(18, 2, "X READY");
         if (boss_vis) {
             if (current_level == 1) {
                 consoleDrawText(1, 3, "GATEKEEPER");
@@ -884,7 +948,11 @@ static void update_hud(void) {
                 draw_bar(13, 3, boss_hp, enemies[BOSS_INDEX].max_hp, 12);
             }
         }
-        if (shown_msg == 1) {
+        if (shown_msg == 4) {
+            consoleDrawText(10, 4, "TOOK -");
+            draw_num3(15, 4, last_dmg_taken);
+            consoleDrawText(19, 4, "DMG!");
+        } else if (shown_msg == 1) {
             if (current_level == 1) consoleDrawText(7, 4, "THE FORGOTTEN PASS");
             else                    consoleDrawText(9, 4, "THE ASHEN KEEP");
         } else if (shown_msg == 2) {
@@ -894,7 +962,7 @@ static void update_hud(void) {
             else                    consoleDrawText(5, 4, "THE HOLLOW KING RISES");
         }
         if (current_state == STATE_PAUSED) {
-            consoleDrawText(12, 13, "PAUSED");
+            consoleDrawText(13, 13, "PAUSED");
         }
     } else if (current_state == STATE_GAMEOVER) {
         consoleDrawText(8, 12, "YOU HAVE FALLEN");
@@ -965,7 +1033,9 @@ static void go_title(void) {
     camera_x = 0;
     bgSetScroll(0, 0, 0);
     bgSetScroll(1, 0, 0);
+    bgSetScroll(2, 0, 0);
     msg_timer = 0;
+    hurt_flash = 0;
     current_state = STATE_TITLE;
     last_hud_state = (GameState)0xFF;
     update_hud();
@@ -979,6 +1049,7 @@ static void start_level(u8 level) {
     current_state = STATE_PLAYING;
     bgSetScroll(0, 0, 0);
     bgSetScroll(1, 0, 0);
+    bgSetScroll(2, 0, 0);
     draw_sprites();
     update_hud();
     fade_in();
@@ -991,15 +1062,14 @@ void main(void) {
 
     spcBoot();
     spcSetBank(&SOUNDBANK__);
-    spcAllocateSoundRegion(16);   /* ~4 KB of SPC RAM for streamed sound effects */
+    spcAllocateSoundRegion(12);   /* keep enough SPC RAM for module 0 */
 
     consoleInit();
     consoleSetTextMapPtr(HUD_MAP_ADDR);
     consoleSetTextGfxPtr(HUD_TILE_ADDR);
     consoleInitDefaultText(0);
+    setup_hud_palette();
 
-    /* PVSnesLib sound ids count from the LAST registered entry:
-       sword (registered last) = 0, hit = 1. */
     spcSetSoundEntry(15, 8, 4,
                      (&sfx_hit_brr_end - &sfx_hit_brr),
                      &sfx_hit_brr, &hit_sound);
@@ -1007,16 +1077,17 @@ void main(void) {
                      (&sfx_sword_brr_end - &sfx_sword_brr),
                      &sfx_sword_brr, &sword_sound);
 
-    /* Music: tracker module 0 from the soundbank (screen is still off) */
     spcStop();
     spcLoad(0);
+    spcSetModuleVolume(127);
     spcPlay(0);
+    spcProcess();
 
     load_graphics();
     hide_sprites();
 
-    /* Mode 1: BG1 foreground, BG2 sky (level only), BG3 = HUD text on top */
     setMode(BG_MODE1, BG3_MODE1_PRIORITY_HIGH);
+    bgSetGfxPtr(2, HUD_TILE_ADDR);
     bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
     bgSetScroll(2, 0, 0);
     bgSetScroll(0, 0, 0);
@@ -1028,6 +1099,7 @@ void main(void) {
     for (i = 0; i < ENEMY_COUNT; i++) enemies[i].active = 0;
     player.hp = 0;
     player.max_hp = 100;
+    weapon_tier = 0;
     current_state = STATE_TITLE;
     title_blink = 0xFF;
     update_hud();
@@ -1039,6 +1111,8 @@ void main(void) {
 
         if (msg_timer > 0) msg_timer--;
         if (parry_flash > 0) parry_flash--;
+        if (hurt_flash > 0) hurt_flash--;
+        update_backdrop_flash();
 
         if (current_state == STATE_TITLE) {
             update_title_blink();
@@ -1049,7 +1123,7 @@ void main(void) {
             if (down & KEY_START) {
                 current_state = STATE_PAUSED;
             } else if (hitstop > 0) {
-                hitstop--;                    /* freeze for impact feel */
+                hitstop--;
             } else {
                 update_player(pad, down);
                 check_player_attack();
@@ -1074,9 +1148,9 @@ void main(void) {
             }
         } else if (current_state == STATE_GAMEOVER) {
             if (down & KEY_START) {
-                start_level(current_level);   /* retry the stage */
+                start_level(current_level);
             }
-        } else {                               /* STATE_LEVEL_CLEAR */
+        } else {
             if (down & KEY_START) {
                 if (current_level == 1) start_level(2);
                 else go_title();
