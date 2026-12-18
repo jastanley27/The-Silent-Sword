@@ -43,6 +43,8 @@ static u16 enemy_tile_base;
 static GameState last_hud_state = (GameState)0xFF;
 static u8 last_hud_hp = 0xFF;
 static u8 last_hud_boss_hp = 0xFF;
+static u8 last_hud_guard = 0xFF;
+static u8 last_hud_boss_vis = 0xFF;
 
 static void spawn_enemy(u8 i, s16 x, s16 y, u8 type, u8 hp, s16 speed) {
     enemies[i].x = x;
@@ -236,3 +238,172 @@ static void check_combat_collisions(void) {
             player.invuln_timer = INVULN_FRAMES;
             if (player.hp == 0) {
                 current_state = STATE_GAMEOVER;
+                return;
+            }
+        }
+    }
+}
+
+static void draw_sprites(void) {
+    u8 i;
+    u8 id;
+    s16 sx;
+    u8 hide_player;
+
+    /* Blink during invulnerability frames */
+    hide_player = (player.invuln_timer > 0) && ((player.invuln_timer & 2) != 0);
+
+    sx = player.x - camera_x;
+    if (hide_player) {
+        oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
+    } else {
+        oamSet(0, sx, player.y, 3, player.facing, 0,
+               player.anim_frame * FRAME_TILES, PLAYER_PAL);
+        oamSetEx(0, OBJ_LARGE, OBJ_SHOW);
+    }
+
+    /* Enemies: 32x32, flipped toward player */
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        id = ENEMY_OAM(i);
+        sx = enemies[i].x - camera_x;
+
+        if (!enemies[i].active || sx < -32 || sx > SCREEN_WIDTH) {
+            oamSetEx(id, OBJ_LARGE, OBJ_HIDE);
+        } else {
+            oamSet(id, sx, enemies[i].y, 2, enemies[i].facing, 0,
+                   enemy_tile_base + enemies[i].type * FRAME_TILES,
+                   ENEMY_PAL);
+            oamSetEx(id, OBJ_LARGE, OBJ_SHOW);
+        }
+    }
+}
+
+static void hide_sprites(void) {
+    u8 i;
+
+    oamSetEx(0, OBJ_LARGE, OBJ_HIDE);
+    for (i = 0; i < ENEMY_COUNT; i++) {
+        oamSetEx(ENEMY_OAM(i), OBJ_LARGE, OBJ_HIDE);
+    }
+}
+
+static void draw_num3(u16 x, u16 y, u8 val) {
+    char buf[4];
+    buf[0] = (val >= 100) ? ('0' + (val / 100)) : ' ';
+    buf[1] = (val >= 10)  ? ('0' + ((val / 10) % 10)) : ' ';
+    buf[2] = '0' + (val % 10);
+    buf[3] = '\0';
+    consoleDrawText(x, y, buf);
+}
+
+static void update_hud(void) {
+    u8 boss_hp = enemies[4].active ? enemies[4].hp : 0;
+    u8 boss_vis = (enemies[4].active && (player.x > 640)) ? 1 : 0;
+
+    if (current_state == last_hud_state &&
+        player.hp == last_hud_hp &&
+        boss_hp == last_hud_boss_hp &&
+        player.blocking == last_hud_guard &&
+        boss_vis == last_hud_boss_vis) {
+        return;
+    }
+
+    consoleDrawText(0, 0, "                                ");
+    consoleDrawText(0, 1, "                                ");
+    consoleDrawText(0, 13, "                                ");
+    consoleDrawText(0, 15, "                                ");
+
+    if (current_state == STATE_TITLE) {
+        consoleDrawText(7, 13, "THE SILENT SWORD");
+        consoleDrawText(6, 15, "PRESS START TO BEGIN");
+    } else if (current_state == STATE_PLAYING || current_state == STATE_PAUSED) {
+        consoleDrawText(1, 0, "HP:");
+        draw_num3(4, 0, player.hp);
+        consoleDrawText(9, 0, player.blocking ? "GUARD" : "     ");
+        if (boss_vis) {
+            consoleDrawText(17, 0, "BOSS:");
+            draw_num3(22, 0, boss_hp);
+        }
+        if (current_state == STATE_PAUSED) {
+            consoleDrawText(12, 13, "PAUSED");
+        }
+    } else if (current_state == STATE_GAMEOVER) {
+        consoleDrawText(11, 13, "GAME OVER");
+        consoleDrawText(6, 15, "PRESS START FOR TITLE");
+    } else if (current_state == STATE_LEVEL_CLEAR) {
+        consoleDrawText(10, 13, "STAGE CLEAR");
+        consoleDrawText(6, 15, "PRESS START FOR TITLE");
+    }
+
+    last_hud_state = current_state;
+    last_hud_hp = player.hp;
+    last_hud_boss_hp = boss_hp;
+    last_hud_guard = player.blocking;
+    last_hud_boss_vis = boss_vis;
+}
+
+static void go_title(void) {
+    hide_sprites();
+    camera_x = 0;
+    bgSetScroll(0, 0, 0);
+    current_state = STATE_TITLE;
+    last_hud_state = (GameState)0xFF;
+}
+
+void main(void) {
+    u16 pad;
+    u16 down;
+
+    consoleInit();
+    consoleSetTextMapPtr(0x6C00);
+    consoleSetTextGfxPtr(0x5000);
+    consoleInitText(0, 16, &tilfont, &palfont);
+
+    load_graphics();
+    hide_sprites();
+
+    /* Mode 1: BG1 = level, BG2 = disabled, BG3 = HUD text */
+    setMode(BG_MODE1, 0);
+    bgSetDisable(1);
+    bgSetEnable(2);
+
+    bgSetScroll(0, 0, 0);
+    setScreenOn();
+
+    current_state = STATE_TITLE;
+    update_hud();
+
+    while (1) {
+        pad  = padsCurrent(0);
+        down = padsDown(0);
+
+        if (current_state == STATE_TITLE) {
+            if (down & (KEY_START | KEY_A)) {
+                init_level_1();
+                current_state = STATE_PLAYING;
+            }
+        } else if (current_state == STATE_PLAYING) {
+            if (down & KEY_START) {
+                current_state = STATE_PAUSED;
+            } else {
+                update_player(pad);
+                update_enemies();
+                check_combat_collisions();
+                bgSetScroll(0, camera_x, 0);
+                draw_sprites();
+            }
+        } else if (current_state == STATE_PAUSED) {
+            if (down & KEY_START) {
+                current_state = STATE_PLAYING;
+            }
+        } else {
+            if (down & (KEY_START | KEY_A)) {
+                go_title();
+            }
+        }
+
+        update_hud();
+        WaitForVBlank();
+        oamUpdate();
+    }
+}
