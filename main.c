@@ -130,6 +130,7 @@ static u8 last_hud_boss_vis = 0xFF;
 static u8 last_hud_kills = 0xFF;
 static u8 last_hud_msg = 0xFF;
 static u8 last_hud_ember = 0xFF;
+static u8 last_hud_hurt = 0xFF;
 
 static s16 iabs16(s16 v) {
     return (v < 0) ? -v : v;
@@ -145,16 +146,6 @@ static void setup_hud_palette(void) {
     setPaletteColor(1, SNES_RGB(31, 31, 31));
     setPaletteColor(2, SNES_RGB(28, 22, 10));
     setPaletteColor(3, SNES_RGB(4, 4, 6));
-}
-
-static void init_hud_layer(void) {
-    consoleSetTextMapPtr(HUD_MAP_ADDR);
-    consoleSetTextGfxPtr(HUD_TILE_ADDR);
-    consoleInitDefaultText(0);
-    bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
-    bgSetScroll(2, 0, 0);
-    bgSetEnable(2);
-    setup_hud_palette();
 }
 
 static void play_sfx(u8 id, u8 vol) {
@@ -201,9 +192,10 @@ static void load_level_background(u8 level) {
         dmaCopyVram(&enemies2_pic, SPRITE_TILE_ADDR + ENEMY_TILE_BASE * 16,
                     ENEMY_SHEET_BYTES);
     }
-    init_hud_layer();
+    setup_hud_palette();
     bgSetEnable(0);
     bgSetEnable(1);
+    bgSetEnable(2);
 }
 
 static void load_title_background(void) {
@@ -214,9 +206,10 @@ static void load_title_background(void) {
     bgInitMapSet(0, &title_bg_map,
                  (&title_bg_map_end - &title_bg_map),
                  SC_32x32, BG1_MAP_ADDR);
-    init_hud_layer();
+    setup_hud_palette();
     bgSetEnable(0);
     bgSetDisable(1);
+    bgSetEnable(2);
 }
 
 static void load_graphics(void) {
@@ -247,6 +240,7 @@ static void spawn_enemy(u8 i, s16 x, u8 type) {
     if (type == ENEMY_BOSS) {
         enemies[i].hp = (current_level == 1) ? 120 : 180;
     } else {
+        /* Level 1: crisp 2-hit kills. Level 2+: 3 hits. */
         hit_budget = (current_level == 1) ? 2 : 3;
         enemies[i].hp = (u8)(PLAYER_DAMAGE * hit_budget);
     }
@@ -277,6 +271,7 @@ static void init_level(u8 level) {
     load_level_background(level);
     setScreenOn();
     setBrightness(0);
+
     player.x = 32;
     player.y = GROUND_Y;
     player.vx = 0;
@@ -302,10 +297,6 @@ static void init_level(u8 level) {
     player.anim_frame = PLAYER_FRAME_IDLE;
     player.anim_timer = 0;
     camera_x = 0;
-
-    for (i = 0; i < ENEMY_COUNT; i++) {
-        enemies[i].active = 0;
-    }
 
     for (i = 0; i < ENEMY_COUNT; i++) {
         spawn_enemy(i, LV_X[((level - 1) << 3) + i], LV_T[((level - 1) << 3) + i]);
@@ -894,10 +885,12 @@ static void update_hud(void) {
     u8 boss_hp;
     u8 boss_vis;
     u8 shown_msg;
+    u8 hurt_vis;
 
     boss_hp = enemies[BOSS_INDEX].active ? enemies[BOSS_INDEX].hp : 0;
     boss_vis = (enemies[BOSS_INDEX].active && player.x > BOSS_ARENA_X) ? 1 : 0;
     shown_msg = (msg_timer > 0) ? msg_id : 0;
+    hurt_vis = (hurt_flash > 0) ? 1 : 0;
 
     if (current_state == last_hud_state &&
         player.hp == last_hud_hp &&
@@ -906,7 +899,8 @@ static void update_hud(void) {
         boss_vis == last_hud_boss_vis &&
         kills == last_hud_kills &&
         player.ember == last_hud_ember &&
-        shown_msg == last_hud_msg) {
+        shown_msg == last_hud_msg &&
+        hurt_vis == last_hud_hurt) {
         return;
     }
 
@@ -921,7 +915,7 @@ static void update_hud(void) {
     } else if (current_state == STATE_PLAYING || current_state == STATE_PAUSED) {
         consoleDrawText(1, 1, "HP");
         draw_bar(4, 1, player.hp, player.max_hp, 10);
-        if (hurt_flash > 0)        consoleDrawText(15, 1, "HURT!");
+        if (hurt_vis)              consoleDrawText(15, 1, "HURT!");
         else if (player.blocking) consoleDrawText(15, 1, "GUARD");
         consoleDrawText(21, 1, "KILLS");
         draw_num3(27, 1, kills);
@@ -977,6 +971,7 @@ static void update_hud(void) {
     last_hud_kills = kills;
     last_hud_ember = player.ember;
     last_hud_msg = shown_msg;
+    last_hud_hurt = hurt_vis;
 }
 
 static void update_title_blink(void) {
@@ -1053,8 +1048,12 @@ void main(void) {
     spcBoot();
     spcSetBank(&SOUNDBANK__);
     spcAllocateSoundRegion(12);
-    spcProcess();
-    WaitForVBlank();
+
+    consoleInit();
+    consoleSetTextMapPtr(HUD_MAP_ADDR);
+    consoleSetTextGfxPtr(HUD_TILE_ADDR);
+    consoleInitDefaultText(0);
+    setup_hud_palette();
 
     spcSetSoundEntry(15, 8, 4,
                      (&sfx_hit_brr_end - &sfx_hit_brr),
@@ -1069,14 +1068,15 @@ void main(void) {
     spcPlay(0);
     spcProcess();
 
-    consoleInit();
     load_graphics();
     hide_sprites();
 
     setMode(BG_MODE1, BG3_MODE1_PRIORITY_HIGH);
-    init_hud_layer();
+    bgSetMapPtr(2, HUD_MAP_ADDR, SC_32x32);
+    bgSetScroll(2, 0, 0);
     bgSetScroll(0, 0, 0);
     bgSetScroll(1, 0, 0);
+    bgSetEnable(2);
     load_title_background();
     setScreenOn();
 
