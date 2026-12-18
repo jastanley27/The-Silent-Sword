@@ -22,10 +22,6 @@ player_pic_end:
 enemies_pic:
 .incbin "enemies.pic"
 enemies_pic_end:
-
-enemies2_pic:
-.incbin "enemies2.pic"
-enemies2_pic_end:
 .ends
 
 .section ".rodata_level" superfree
@@ -44,24 +40,6 @@ forgotten_sky_pic_end:
 forgotten_sky_map:
 .incbin "forgotten_sky.map"
 forgotten_sky_map_end:
-.ends
-
-.section ".rodata_ashen" superfree
-ashen_pass_pic:
-.incbin "ashen_pass.pic"
-ashen_pass_pic_end:
-
-ashen_pass_map:
-.incbin "ashen_pass.map"
-ashen_pass_map_end:
-
-ashen_sky_pic:
-.incbin "ashen_sky.pic"
-ashen_sky_pic_end:
-
-ashen_sky_map:
-.incbin "ashen_sky.map"
-ashen_sky_map_end:
 .ends
 
 .section ".rodata_title" superfree
