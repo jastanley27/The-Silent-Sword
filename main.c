@@ -198,8 +198,7 @@ static void load_graphics(void) {
        see load_level_background(). */
 
     /* White flash palette -> sprite palette 1 (CGRAM 128 + 16) */
-    dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16,
-                 (&flash_pal_end - &flash_pal));
+    dmaCopyCGram(&flash_pal, 128 + FLASH_PAL * 16, 16);
 }
 
 /* ------------------------------------------------------------------ */
@@ -641,8 +640,7 @@ static void update_enemy(u8 i) {
 
     dx = player.x - e->x;
     adx = iabs16(dx);
-    rage = (e->type == ENEMY_BOSS &&
-            e->hp <= (e->max_hp >> 1) + ((current_level > 1) ? (e->max_hp >> 2) : 0)) ? 1 : 0;
+    rage = (e->type == ENEMY_BOSS && e->hp <= (e->max_hp >> 1)) ? 1 : 0;
 
     if (e->knock != 0) {
         e->x += e->knock;
