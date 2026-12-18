@@ -1,5 +1,5 @@
 /*
- * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS
+ * THE SILENT SWORD - Level 1: THE FORGOTTEN PASS / Level 2: THE ASHEN KEEP
  * Parallax sky (BG2) + ruined foreground (BG1) + BG3 text HUD.
  * Combat: telegraphed enemy attacks, guard + parry, dash, dive strike (Y in
  * the air), sword wave (X, costs ember), hit-stop, shake.
@@ -352,7 +352,7 @@ static void damage_enemy(u8 i, u8 dmg, s8 dir) {
     enemies[i].knock = (t == ENEMY_BOSS) ? 2 : 5;
     if (dir < 0) enemies[i].knock = -enemies[i].knock;
 
-    /* The Gatekeeper has super-armor while winding up or attacking */
+    /* The Gatekeeper / Hollow King has super-armor while winding up or attacking */
     if (t != ENEMY_BOSS ||
         (enemies[i].state != ES_WINDUP && enemies[i].state != ES_ATTACK)) {
         enemies[i].state = ES_STUN;
